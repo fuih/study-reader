@@ -1,0 +1,7 @@
+/target/
+/study_reader
+/.tts_cache/
+/.slide_cache/
+/.highlights/
+*.tmp
+.DS_Store
