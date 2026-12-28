@@ -1865,6 +1865,7 @@
       folder: "",
       files: [],
       currentFile: null,
+      fileReqId: 0,
       blocks: [],
       tocItems: [],
       highlights: {},
@@ -2375,6 +2376,8 @@
                 const scrollTop = els.readerWrap.scrollTop;
                 await openFile(state.currentFile.name, true);
                 els.readerWrap.scrollTop = scrollTop;
+                syncTocToScroll();
+                if (state.slidesOpen && state.slideSync) syncSlideToScroll(true);
                 setStatus("Synced", "loading");
               } else {
                 els.updateToastFile.textContent = state.currentFile.name;
@@ -2421,6 +2424,7 @@
     }
 
     async function openFile(name, preservePlayback = false) {
+      const reqId = ++state.fileReqId;
       if (!preservePlayback) stopPlayback();
       els.updateToast.classList.remove("show");
       document.querySelectorAll(".file-item").forEach(el => {
@@ -2429,15 +2433,26 @@
 
       setStatus("Loading…", "loading");
       const res = await fetch(`/api/file?name=${encodeURIComponent(name)}&folder=${encodeURIComponent(state.folder)}`);
+      if (!res.ok) {
+        if (reqId === state.fileReqId) setStatus("Load failed");
+        return;
+      }
       const data = await res.json();
+      if (reqId !== state.fileReqId) return;
       state.currentFile = { name: data.name, path: data.path };
       els.breadcrumbFile.textContent = data.name;
-      if (!preservePlayback) state.currentBlockIdx = 0;
+      if (!preservePlayback) {
+        state.currentBlockIdx = 0;
+        state.ttsCache.clear();
+      } else {
+        state.loadedBlockIdx = -1;
+      }
 
-      renderMarkdown(data.content);
+      renderMarkdown(data.content, preservePlayback);
       loadAndMigrateHighlights(data.highlights || {});
       applyHighlightsToDOM();
       renderHighlightsSidebar();
+      if (state.currentBlockIdx >= state.blocks.length) state.currentBlockIdx = 0;
       updateBlockProgress();
       setStatus("Ready");
 
@@ -2497,15 +2512,17 @@
       els.downloadAllBtn.disabled = true;
       els.downloadAllLabel.textContent = "Queuing all notes…";
       let totalQueued = 0;
-      for (const f of state.files) {
+      for (let i = 0; i < state.files.length; i++) {
+        const f = state.files[i];
         try {
           const r = await fetch(`/api/file?name=${encodeURIComponent(f.name)}&folder=${encodeURIComponent(state.folder)}`);
+          if (!r.ok) continue;
           const d = await r.json();
           const blocks = extractBlocksFromMarkdown(d.content);
           const pr = await fetch("/api/prefetch", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ voice, file_name: f.name, blocks }),
+            body: JSON.stringify({ voice, file_name: f.name, blocks, replace: i === 0 }),
           });
           const pd = await pr.json();
           totalQueued += pd.queued || 0;
@@ -2543,7 +2560,7 @@
       return raw.toUpperCase();
     }
 
-    function renderMarkdown(md) {
+    function renderMarkdown(md, preserveSlide = false) {
       let pre = md.replace(/<!--\s*slide:\s*([^#\s>]+)#(\d+)(?:-(\d+))?\s*-->/gi, (_, pdf, p1, p2) => {
         const shortName = pdf.split("/").pop().replace(/\.pdf$/i, "");
         const slidePart = p2 ? `Slides ${p1}–${p2}` : `Slide ${p1}`;
@@ -2594,12 +2611,19 @@
         `;
         const copyBtn = head.querySelector(".code-copy-btn");
         copyBtn.onclick = async () => {
+          if (copyBtn.dataset.copying) return;
           try {
+            copyBtn.dataset.copying = "1";
             await navigator.clipboard.writeText(rawCode);
             const old = copyBtn.innerHTML;
             copyBtn.textContent = "Copied";
-            setTimeout(() => { copyBtn.innerHTML = old; }, 1200);
-          } catch (_) {}
+            setTimeout(() => {
+              copyBtn.innerHTML = old;
+              delete copyBtn.dataset.copying;
+            }, 1200);
+          } catch (_) {
+            delete copyBtn.dataset.copying;
+          }
         };
         preEl.parentNode.insertBefore(card, preEl);
         card.appendChild(head);
@@ -2627,9 +2651,15 @@
         anchorByEl.set(el, obj);
       });
       if (state.slideAnchors.length > 0) {
-        state.currentPdf = "";
-        setSlidesOpen(true);
-        activateAnchor(state.slideAnchors[0], true, state.slideAnchors[0].page);
+        if (!preserveSlide) {
+          state.currentPdf = "";
+          setSlidesOpen(true);
+          activateAnchor(state.slideAnchors[0], true, state.slideAnchors[0].page);
+        }
+      } else if (!preserveSlide) {
+        state.currentSlideRange = null;
+        els.slideRangeBar.innerHTML = "";
+        setSlidesOpen(false);
       }
 
       // Build "ON THIS PAGE" sidebar outline
@@ -2859,6 +2889,7 @@
 
         state.audio.onloadedmetadata = () => {
           if (mySession !== state.playSessionId || !state.playing || state.paused) return;
+          state.audio.playbackRate = parseFloat(els.speedSel.value);
           if (seekTime > 0 && seekTime < state.audio.duration) {
             state.audio.currentTime = seekTime;
           }
@@ -2870,6 +2901,7 @@
           state.audio.pause();
           return;
         }
+        state.audio.playbackRate = parseFloat(els.speedSel.value);
 
         if (data.fallback_voice) {
           const shortFb = data.fallback_voice.split("-").pop().replace("Neural", "");
@@ -3131,8 +3163,12 @@
     function bindEvents() {
       els.playBtn.onclick = togglePlayPause;
       els.stopBtn.onclick = stopPlayback;
-      els.prevBtn.onclick = () => playBlock(Math.max(0, state.currentBlockIdx - 1));
-      els.nextBtn.onclick = () => playBlock(Math.min(state.blocks.length - 1, state.currentBlockIdx + 1));
+      els.prevBtn.onclick = () => {
+        if (state.blocks.length) playBlock(Math.max(0, state.currentBlockIdx - 1));
+      };
+      els.nextBtn.onclick = () => {
+        if (state.blocks.length) playBlock(Math.min(state.blocks.length - 1, state.currentBlockIdx + 1));
+      };
 
       els.speedSel.onchange = () => {
         localStorage.setItem("sr_speed", els.speedSel.value);
@@ -3141,8 +3177,13 @@
 
       els.voiceSel.onchange = () => {
         localStorage.setItem("sr_voice", els.voiceSel.value);
+        state.ttsCache.clear();
         syncCacheAndPrefetch();
-        if (state.playing) playBlock(state.currentBlockIdx);
+        if (state.playing && !state.paused) {
+          playBlock(state.currentBlockIdx);
+        } else {
+          state.loadedBlockIdx = -1;
+        }
       };
 
       els.cachePill.onclick = async () => {
@@ -3210,9 +3251,10 @@
       document.addEventListener("mouseup", e => {
         if (e.target.closest(".hl-popover")) return;
         setTimeout(() => {
+          const sel = window.getSelection();
           const spans = getSelectedWordSpans();
-          if (spans.length > 0) {
-            const rect = window.getSelection().getRangeAt(0).getBoundingClientRect();
+          if (spans.length > 0 && sel && sel.rangeCount > 0) {
+            const rect = sel.getRangeAt(0).getBoundingClientRect();
             const popW = 360;
             const top = Math.max(58, rect.top - 56);
             const left = Math.min(window.innerWidth - popW - 16, Math.max(16, rect.left + rect.width / 2 - popW / 2));
@@ -3248,9 +3290,9 @@
           e.preventDefault();
           togglePlayPause();
         } else if (e.key === "ArrowLeft") {
-          playBlock(Math.max(0, state.currentBlockIdx - 1));
+          if (state.blocks.length) playBlock(Math.max(0, state.currentBlockIdx - 1));
         } else if (e.key === "ArrowRight") {
-          playBlock(Math.min(state.blocks.length - 1, state.currentBlockIdx + 1));
+          if (state.blocks.length) playBlock(Math.min(state.blocks.length - 1, state.currentBlockIdx + 1));
         } else if (e.key === "[" && state.slidesOpen && state.currentPdf) {
           showSlide(state.currentPdf, state.currentSlidePage - 1, state.currentSlideRange);
         } else if (e.key === "]" && state.slidesOpen && state.currentPdf) {

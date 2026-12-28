@@ -263,18 +263,17 @@ async fn ensure_synthesized(
     }
 
     // 2. Try requested voice unless temporarily marked degraded by circuit breaker
-    let mut last_err = String::new();
-    if !is_voice_degraded(state, voice).await {
+    let mut last_err = if !is_voice_degraded(state, voice).await {
         match synthesize_single_voice(state, cleaned_text, voice, 2).await {
             Ok((key, boundaries)) => return Ok((key, boundaries, None)),
             Err(e) => {
-                last_err = e;
                 mark_voice_degraded(state, voice).await;
+                e
             }
         }
     } else {
-        last_err = format!("voice {voice} temporarily degraded on Edge TTS");
-    }
+        format!("voice {voice} temporarily degraded on Edge TTS")
+    };
 
     // 3. Automatic transparent fallback to healthy sibling voice for foreground playback
     if allow_fallback {
@@ -400,6 +399,9 @@ async fn file_handler(
     Query(q): Query<FileQuery>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
     let base = resolve_notes_dir(&state, q.folder.as_deref());
+    let base_canon = tokio::fs::canonicalize(&base)
+        .await
+        .map_err(|_| (StatusCode::NOT_FOUND, "Notes folder not found".into()))?;
     let candidate = if Path::new(&q.name).is_absolute() {
         PathBuf::from(&q.name)
     } else {
@@ -408,7 +410,8 @@ async fn file_handler(
     let canonical = tokio::fs::canonicalize(&candidate)
         .await
         .map_err(|_| (StatusCode::NOT_FOUND, "Markdown file not found".into()))?;
-    if !canonical.is_file()
+    if !canonical.starts_with(&base_canon)
+        || !canonical.is_file()
         || canonical
             .extension()
             .and_then(|e| e.to_str())
@@ -448,6 +451,15 @@ async fn save_highlights_handler(
     let canonical = tokio::fs::canonicalize(&req.path)
         .await
         .map_err(|_| (StatusCode::NOT_FOUND, "File not found".into()))?;
+    if !canonical.is_file()
+        || canonical
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| !e.eq_ignore_ascii_case("md"))
+            .unwrap_or(true)
+    {
+        return Err((StatusCode::BAD_REQUEST, "Not a Markdown file".into()));
+    }
     let hl_path = highlights_path_for(&state, &canonical);
     let serialized = serde_json::to_string_pretty(&req.highlights)
         .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
@@ -538,6 +550,7 @@ struct PrefetchReq {
     voice: Option<String>,
     file_name: Option<String>,
     blocks: Vec<String>,
+    replace: Option<bool>,
 }
 
 async fn prefetch_handler(
@@ -549,8 +562,10 @@ async fn prefetch_handler(
         .filter(|v| !v.trim().is_empty())
         .unwrap_or_else(|| "en-US-BrianNeural".to_string());
     let file_name = req.file_name.unwrap_or_else(|| "document".to_string());
+    let replace = req.replace.unwrap_or(true);
 
-    let mut items: Vec<(String, String)> = Vec::new();
+    let mut items: Vec<(String, String, usize)> = Vec::new();
+    let mut index_by_key: HashMap<String, usize> = HashMap::new();
     let mut total = 0usize;
     let mut already_cached = 0usize;
 
@@ -563,10 +578,20 @@ async fn prefetch_handler(
         let key = cache_key(&voice, &cleaned);
         if is_cached_sync(&state.cache_dir, &key) {
             already_cached += 1;
+        } else if let Some(&pos) = index_by_key.get(&key) {
+            // Duplicate block text in the same document: synthesize once, credit all occurrences
+            items[pos].2 += 1;
         } else {
-            items.push((key, cleaned));
+            index_by_key.insert(key.clone(), items.len());
+            items.push((key, cleaned, 1));
         }
     }
+
+    let my_gen = if replace {
+        state.prefetch_gen.fetch_add(1, Ordering::SeqCst) + 1
+    } else {
+        state.prefetch_gen.load(Ordering::SeqCst)
+    };
 
     let queued = items.len();
     if queued == 0 {
@@ -593,7 +618,6 @@ async fn prefetch_handler(
     let voice_bg = voice.clone();
     let file_bg = file_name.clone();
     let done_counter = Arc::new(AtomicUsize::new(already_cached));
-    let my_gen = state.prefetch_gen.fetch_add(1, Ordering::SeqCst) + 1;
 
     tokio::spawn(async move {
         emit_event(
@@ -610,7 +634,8 @@ async fn prefetch_handler(
         );
 
         let mut consecutive_failures = 0usize;
-        for (key, cleaned) in items {
+        let mut degraded_stop = false;
+        for (key, cleaned, weight) in items {
             if state_bg.prefetch_gen.load(Ordering::Relaxed) != my_gen {
                 break;
             }
@@ -642,6 +667,7 @@ async fn prefetch_handler(
             }
 
             let _permit = state_bg.prefetch_sem.acquire().await.ok();
+            let was_cached = is_cached_sync(&state_bg.cache_dir, &key);
 
             let ok = ensure_synthesized(&state_bg, &cleaned, &voice_bg, false)
                 .await
@@ -653,7 +679,7 @@ async fn prefetch_handler(
 
             if ok {
                 consecutive_failures = 0;
-                let cur = done_counter.fetch_add(1, Ordering::SeqCst) + 1;
+                let cur = done_counter.fetch_add(weight, Ordering::SeqCst) + weight;
                 emit_event(
                     &state_bg.events_tx,
                     serde_json::json!({
@@ -666,11 +692,14 @@ async fn prefetch_handler(
                         "paused": state_bg.prefetch_paused.load(Ordering::Relaxed)
                     }),
                 );
-                // Gentle pacing so Edge TTS never rate-limits background caching
-                tokio::time::sleep(Duration::from_millis(250)).await;
+                if !was_cached {
+                    // Gentle pacing only on real network calls so Edge TTS never rate-limits
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                }
             } else {
                 consecutive_failures += 1;
                 if consecutive_failures >= 2 {
+                    degraded_stop = true;
                     emit_event(
                         &state_bg.events_tx,
                         serde_json::json!({
@@ -686,7 +715,7 @@ async fn prefetch_handler(
             }
         }
 
-        if state_bg.prefetch_gen.load(Ordering::Relaxed) == my_gen {
+        if !degraded_stop && state_bg.prefetch_gen.load(Ordering::Relaxed) == my_gen {
             let final_count = done_counter.load(Ordering::Relaxed).min(total);
             emit_event(
                 &state_bg.events_tx,

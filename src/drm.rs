@@ -2,7 +2,6 @@ use rand::RngCore;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const TRUSTED_CLIENT_TOKEN: &str = "6A5AA1D4EAFF4E9FB37E23D68491D6F4";
-pub const CHROMIUM_FULL_VERSION: &str = "143.0.3650.75";
 pub const CHROMIUM_MAJOR_VERSION: &str = "143";
 pub const SEC_MS_GEC_VERSION: &str = "2-143.0.3650.75";
 
