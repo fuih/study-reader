@@ -1889,7 +1889,9 @@
       slidesSwapped: localStorage.getItem("sr_slides_swapped") === "1",
       slideSync: true,
       slideAnchors: [],
+      slideCues: [],
       activeAnchorEl: null,
+      activeCueKey: "",
       currentPdf: "",
       currentSlidePage: 1,
       currentSlideRange: null,
@@ -2176,28 +2178,51 @@
       loader.src = url;
     }
 
-    function activateAnchor(anchorObj, force = false) {
+    function extractSlideInAnchor(text, anchor) {
+      if (!text || !anchor) return null;
+      const re = /\bSlides?\s+([0-9][0-9,\s–-]*)/gi;
+      let m;
+      while ((m = re.exec(text)) !== null) {
+        const nums = (m[1].match(/\d+/g) || []).map(n => parseInt(n, 10));
+        for (const n of nums) {
+          if (n >= anchor.page && n <= anchor.end) return n;
+        }
+      }
+      return null;
+    }
+
+    function activateAnchor(anchorObj, force = false, targetPage = null) {
       if (!anchorObj) return;
-      if (!force && state.activeAnchorEl === anchorObj.el) return;
-      if (state.activeAnchorEl) state.activeAnchorEl.classList.remove("active-anchor");
+      const page = targetPage != null ? targetPage : anchorObj.page;
+      const cueKey = `${anchorObj.pdf}#${anchorObj.page}-${anchorObj.end}@${page}`;
+      if (!force && state.activeCueKey === cueKey) return;
+      if (state.activeAnchorEl && state.activeAnchorEl !== anchorObj.el) {
+        state.activeAnchorEl.classList.remove("active-anchor");
+      }
       state.activeAnchorEl = anchorObj.el;
+      state.activeCueKey = cueKey;
       anchorObj.el.classList.add("active-anchor");
       const range = anchorObj.end > anchorObj.page ? { start: anchorObj.page, end: anchorObj.end } : null;
-      showSlide(anchorObj.pdf, anchorObj.page, range);
+      showSlide(anchorObj.pdf, page, range);
     }
 
     function syncSlideToScroll(force = false) {
-      if (!state.slidesOpen || (!state.slideSync && !force) || !state.slideAnchors.length) return;
+      if (!state.slidesOpen || (!state.slideSync && !force)) return;
+      // While TTS is actively playing, let syncSlideToBlock own slide transitions so auto-scroll doesn't yank slides backward
+      if (!force && state.playing && !state.paused) return;
+      const list = state.slideCues.length ? state.slideCues : state.slideAnchors;
+      if (!list.length) return;
       const wrapRect = els.readerWrap.getBoundingClientRect();
-      const triggerY = wrapRect.top + Math.min(240, wrapRect.height * 0.34);
+      const triggerY = wrapRect.top + Math.min(260, wrapRect.height * 0.36);
 
-      let chosen = state.slideAnchors[0];
-      for (const a of state.slideAnchors) {
-        const r = a.el.getBoundingClientRect();
-        if (r.top <= triggerY) chosen = a;
+      let chosen = list[0];
+      for (const c of list) {
+        const r = c.el.getBoundingClientRect();
+        if (r.top <= triggerY) chosen = c;
         else break;
       }
-      activateAnchor(chosen, force);
+      const anchor = chosen.anchor || chosen;
+      activateAnchor(anchor, force, chosen.page);
     }
 
     function syncTocToScroll() {
@@ -2217,17 +2242,28 @@
 
     function syncSlideToBlock(blockEl) {
       if (!state.slidesOpen || !state.slideSync || !state.slideAnchors.length || !blockEl) return;
+      const bIdx = parseInt(blockEl.dataset.b, 10);
+      const blockObj = !Number.isNaN(bIdx) ? state.blocks[bIdx] : null;
+      if (blockObj && blockObj.slideCue) {
+        activateAnchor(blockObj.slideCue.anchor, false, blockObj.slideCue.page);
+        return;
+      }
       let chosen = state.slideAnchors[0];
       for (const a of state.slideAnchors) {
         const pos = a.el.compareDocumentPosition(blockEl);
         if (pos & Node.DOCUMENT_POSITION_FOLLOWING) chosen = a;
         else break;
       }
-      activateAnchor(chosen, false);
+      activateAnchor(chosen, false, chosen.page);
     }
 
     function findSlideForElement(el) {
       if (!state.slideAnchors.length || !el) return null;
+      const bIdx = parseInt(el.dataset.b, 10);
+      const blockObj = !Number.isNaN(bIdx) ? state.blocks[bIdx] : null;
+      if (blockObj && blockObj.slideCue) {
+        return { pdf: blockObj.slideCue.anchor.pdf, page: blockObj.slideCue.page };
+      }
       let chosen = null;
       for (const a of state.slideAnchors) {
         const pos = a.el.compareDocumentPosition(el);
@@ -2569,7 +2605,10 @@
 
       // Collect & bind slide-sync anchors
       state.slideAnchors = [];
+      state.slideCues = [];
       state.activeAnchorEl = null;
+      state.activeCueKey = "";
+      const anchorByEl = new Map();
       els.reader.querySelectorAll(".slide-anchor").forEach(el => {
         const obj = {
           el,
@@ -2579,14 +2618,15 @@
         };
         el.onclick = () => {
           if (!state.slidesOpen) setSlidesOpen(true);
-          activateAnchor(obj, true);
+          activateAnchor(obj, true, obj.page);
         };
         state.slideAnchors.push(obj);
+        anchorByEl.set(el, obj);
       });
       if (state.slideAnchors.length > 0) {
         state.currentPdf = "";
         setSlidesOpen(true);
-        activateAnchor(state.slideAnchors[0], true);
+        activateAnchor(state.slideAnchors[0], true, state.slideAnchors[0].page);
       }
 
       // Build "ON THIS PAGE" sidebar outline
@@ -2624,9 +2664,31 @@
           const hash = hashBlockText(plainText);
           el.dataset.bh = hash;
           spans.forEach(sp => { sp.dataset.bh = hash; });
-          state.blocks.push({ idx: bIdx, hash, el, text: plainText, spans });
+          state.blocks.push({ idx: bIdx, hash, el, text: plainText, spans, slideCue: null });
         }
       });
+
+      // Build granular per-slide cues (section anchors + inline "(Slide N)" cues inside each section)
+      if (state.slideAnchors.length > 0) {
+        const blockByEl = new Map(state.blocks.map(b => [b.el, b]));
+        let curAnchor = state.slideAnchors[0];
+        let curPage = curAnchor.page;
+        for (const node of els.reader.querySelectorAll(".slide-anchor, .speak-block")) {
+          if (anchorByEl.has(node)) {
+            curAnchor = anchorByEl.get(node);
+            curPage = curAnchor.page;
+            state.slideCues.push({ el: node, anchor: curAnchor, page: curPage });
+          } else if (blockByEl.has(node)) {
+            const b = blockByEl.get(node);
+            const inlinePage = extractSlideInAnchor(b.text, curAnchor);
+            if (inlinePage != null) {
+              curPage = inlinePage;
+              state.slideCues.push({ el: node, anchor: curAnchor, page: curPage });
+            }
+            b.slideCue = { anchor: curAnchor, page: curPage };
+          }
+        }
+      }
     }
 
     function buildTableOfContents() {
