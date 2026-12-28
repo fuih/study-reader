@@ -1873,6 +1873,9 @@
       ttsCache: new Map(),
       playing: false,
       paused: false,
+      playSessionId: 0,
+      loadedBlockIdx: -1,
+      retryTimer: null,
       prefetchPaused: false,
       cacheCounts: { cached: 0, total: 0, running: false },
       currentBlockIdx: 0,
@@ -2796,13 +2799,22 @@
     }
 
     async function playBlock(blockIdx, startWordIdx = 0, retryCount = 0) {
+      if (state.retryTimer) {
+        clearTimeout(state.retryTimer);
+        state.retryTimer = null;
+      }
       if (blockIdx < 0 || blockIdx >= state.blocks.length) {
         stopPlayback();
         setStatus("Finished");
         return;
       }
 
+      const mySession = ++state.playSessionId;
       clearActiveVisuals();
+      state.audio.pause();
+      state.audio.onloadedmetadata = null;
+      state.loadedBlockIdx = -1;
+
       state.currentBlockIdx = blockIdx;
       state.playing = true;
       state.paused = false;
@@ -2820,7 +2832,8 @@
 
       try {
         const data = await fetchBlockTTS(blockIdx);
-        if (!state.playing || state.currentBlockIdx !== blockIdx) return;
+        // Bail immediately if Stop, Pause, or another playBlock ran while fetching
+        if (mySession !== state.playSessionId || !state.playing || state.paused) return;
 
         fetchBlockTTS(blockIdx + 1);
 
@@ -2834,6 +2847,7 @@
 
         state.audio.src = data.audio_url;
         state.audio.playbackRate = parseFloat(els.speedSel.value);
+        state.loadedBlockIdx = blockIdx;
 
         let seekTime = 0;
         if (startWordIdx > 0 && state.alignedWordMap.length > 0) {
@@ -2844,12 +2858,19 @@
         }
 
         state.audio.onloadedmetadata = () => {
+          if (mySession !== state.playSessionId || !state.playing || state.paused) return;
           if (seekTime > 0 && seekTime < state.audio.duration) {
             state.audio.currentTime = seekTime;
           }
         };
 
         await state.audio.play();
+        // Re-check right after play() resolves in case Stop/Pause fired mid-handshake
+        if (mySession !== state.playSessionId || !state.playing || state.paused) {
+          state.audio.pause();
+          return;
+        }
+
         if (data.fallback_voice) {
           const shortFb = data.fallback_voice.split("-").pop().replace("Neural", "");
           setStatus(`Playing (${shortFb})`, "playing");
@@ -2858,13 +2879,18 @@
         }
         startSyncLoop();
       } catch (err) {
+        // Ignore AbortError or any failure from an invalidated/stopped/paused session
+        if (mySession !== state.playSessionId || !state.playing || state.paused || err?.name === "AbortError") {
+          return;
+        }
         console.error(err);
         const voice = els.voiceSel.value;
         state.ttsCache.delete(`${voice}::${block.text}`);
         if (retryCount < 2) {
           setStatus(`Retrying (${retryCount + 1}/2)…`, "loading");
-          setTimeout(() => {
-            if (state.playing && state.currentBlockIdx === blockIdx) {
+          state.retryTimer = setTimeout(() => {
+            state.retryTimer = null;
+            if (mySession === state.playSessionId && state.playing && !state.paused && state.currentBlockIdx === blockIdx) {
               playBlock(blockIdx, startWordIdx, retryCount + 1);
             }
           }, 1000);
@@ -2917,10 +2943,18 @@
     }
 
     function stopPlayback() {
+      state.playSessionId++;
+      if (state.retryTimer) {
+        clearTimeout(state.retryTimer);
+        state.retryTimer = null;
+      }
       state.playing = false;
       state.paused = false;
+      state.loadedBlockIdx = -1;
+      state.audio.onloadedmetadata = null;
       state.audio.pause();
-      state.audio.currentTime = 0;
+      state.audio.removeAttribute("src");
+      state.audio.load();
       clearActiveVisuals();
       updatePlayButtonVisual();
       setStatus("Ready");
@@ -2931,12 +2965,28 @@
       if (!state.playing) {
         playBlock(state.currentBlockIdx);
       } else if (state.paused) {
+        if (state.loadedBlockIdx !== state.currentBlockIdx || !state.audio.src) {
+          playBlock(state.currentBlockIdx);
+          return;
+        }
         state.paused = false;
-        state.audio.play();
+        const mySession = state.playSessionId;
+        state.audio.play().then(() => {
+          if (mySession !== state.playSessionId || !state.playing || state.paused) {
+            state.audio.pause();
+            return;
+          }
+          updatePlayButtonVisual();
+          setStatus("Playing", "playing");
+          startSyncLoop();
+        }).catch(() => {});
         updatePlayButtonVisual();
-        setStatus("Playing", "playing");
-        startSyncLoop();
       } else {
+        state.playSessionId++;
+        if (state.retryTimer) {
+          clearTimeout(state.retryTimer);
+          state.retryTimer = null;
+        }
         state.paused = true;
         state.audio.pause();
         cancelAnimationFrame(state.rafId);
@@ -2946,7 +2996,9 @@
     }
 
     state.audio.addEventListener("ended", () => {
-      if (state.playing && !state.paused) playBlock(state.currentBlockIdx + 1);
+      if (state.playing && !state.paused && state.loadedBlockIdx === state.currentBlockIdx) {
+        playBlock(state.currentBlockIdx + 1);
+      }
     });
 
     // ==================== MULTI-COLOR HIGHLIGHTS ====================
