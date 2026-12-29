@@ -2033,24 +2033,46 @@
       return (h >>> 0).toString(16).padStart(8, "0");
     }
 
-    async function init() {
-      const vr = await fetch("/api/voices");
-      const vd = await vr.json();
-      els.voiceSel.innerHTML = vd.voices
-        .map(v => `<option value="${v.id}">${formatShortVoiceLabel(v)}</option>`)
-        .join("");
-      const savedVoice = localStorage.getItem("sr_voice");
-      if (savedVoice && vd.voices.some(v => v.id === savedVoice)) {
-        els.voiceSel.value = savedVoice;
+    async function loadVoices() {
+      try {
+        const vr = await fetch("/api/voices");
+        if (!vr.ok) throw new Error(`HTTP ${vr.status}`);
+        const vd = await vr.json();
+        els.voiceSel.innerHTML = vd.voices
+          .map(v => `<option value="${v.id}">${formatShortVoiceLabel(v)}</option>`)
+          .join("");
+        const savedVoice = localStorage.getItem("sr_voice");
+        if (savedVoice && vd.voices.some(v => v.id === savedVoice)) {
+          els.voiceSel.value = savedVoice;
+        }
+      } catch (err) {
+        console.error("Failed to load voices:", err);
+        if (!els.voiceSel.options.length) {
+          els.voiceSel.innerHTML = `<option value="en-US-BrianNeural">Brian · US Male</option>`;
+        }
       }
+    }
+
+    async function init() {
+      // Bind controls immediately so the UI is interactive even while API requests settle
+      bindEvents();
+      bindSlideEvents();
+      applyLayoutPrefs();
+
       const savedSpeed = localStorage.getItem("sr_speed");
       if (savedSpeed) els.speedSel.value = savedSpeed;
 
-      applyLayoutPrefs();
-      await loadPdfList();
-      await loadFiles();
-      bindEvents();
-      bindSlideEvents();
+      // Never block loading notes on the recursive PDF directory scan
+      void loadPdfList();
+      await loadVoices();
+
+      // Auto-retry initial notes load briefly in case the server/disk is still warming up
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const ok = await loadFiles();
+        if (ok) break;
+        await new Promise(r => setTimeout(r, 350));
+      }
+
       connectEvents();
     }
 
@@ -2099,10 +2121,20 @@
     async function loadPdfList() {
       try {
         const r = await fetch("/api/pdfs");
+        if (!r.ok) return;
         const d = await r.json();
         state.pdfs = d.pdfs || [];
         els.pdfSel.innerHTML = `<option value="">Select Course PDF…</option>` +
           state.pdfs.map(p => `<option value="${p.path}">${p.name}</option>`).join("");
+        if (state.currentPdf) {
+          if (!Array.from(els.pdfSel.options).some(o => o.value === state.currentPdf)) {
+            const opt = document.createElement("option");
+            opt.value = state.currentPdf;
+            opt.textContent = state.currentPdf.split("/").pop();
+            els.pdfSel.appendChild(opt);
+          }
+          els.pdfSel.value = state.currentPdf;
+        }
       } catch (_) {}
     }
 
@@ -2392,20 +2424,33 @@
     // ==================== FILES & MARKDOWN RENDERING ====================
     async function loadFiles(customFolder = "", keepCurrent = false) {
       const q = customFolder ? `?folder=${encodeURIComponent(customFolder)}` : "";
-      const res = await fetch(`/api/files${q}`);
-      const data = await res.json();
+      let data;
+      try {
+        const res = await fetch(`/api/files${q}`);
+        if (!res.ok) return false;
+        data = await res.json();
+      } catch (err) {
+        console.error("Failed to load files:", err);
+        return false;
+      }
       state.folder = data.folder;
       state.files = data.files || [];
       els.folderInput.value = data.folder;
       els.notesCount.textContent = state.files.length;
 
       els.fileList.innerHTML = "";
-      if (!data.files.length) {
+      if (!state.files.length) {
         els.fileList.innerHTML = `<div style="color:var(--text-muted);font-size:12px;padding:8px;">No .md files found in this folder.</div>`;
-        return;
+        return true;
       }
 
-      data.files.forEach((f, i) => {
+      const currentStillPresent =
+        state.currentFile && state.files.some(f => f.name === state.currentFile.name);
+      if (!currentStillPresent && !keepCurrent) {
+        state.currentFile = null;
+      }
+
+      state.files.forEach(f => {
         const div = document.createElement("div");
         div.className = "file-item";
         div.dataset.path = f.path;
@@ -2419,8 +2464,12 @@
         `;
         div.onclick = () => openFile(f.name);
         els.fileList.appendChild(div);
-        if (i === 0 && !state.currentFile && !keepCurrent) openFile(f.name);
       });
+
+      if (!state.currentFile && !keepCurrent) {
+        return await openFile(state.files[0].name);
+      }
+      return true;
     }
 
     async function openFile(name, preservePlayback = false) {
@@ -2432,13 +2481,20 @@
       });
 
       setStatus("Loading…", "loading");
-      const res = await fetch(`/api/file?name=${encodeURIComponent(name)}&folder=${encodeURIComponent(state.folder)}`);
-      if (!res.ok) {
+      let data;
+      try {
+        const res = await fetch(`/api/file?name=${encodeURIComponent(name)}&folder=${encodeURIComponent(state.folder)}`);
+        if (!res.ok) {
+          if (reqId === state.fileReqId) setStatus("Load failed");
+          return false;
+        }
+        data = await res.json();
+      } catch (err) {
+        console.error("Failed to open file:", err);
         if (reqId === state.fileReqId) setStatus("Load failed");
-        return;
+        return false;
       }
-      const data = await res.json();
-      if (reqId !== state.fileReqId) return;
+      if (reqId !== state.fileReqId) return true;
       state.currentFile = { name: data.name, path: data.path };
       els.breadcrumbFile.textContent = data.name;
       if (!preservePlayback) {
@@ -2457,6 +2513,7 @@
       setStatus("Ready");
 
       syncCacheAndPrefetch();
+      return true;
     }
 
     async function syncCacheAndPrefetch() {

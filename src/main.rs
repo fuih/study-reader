@@ -33,6 +33,7 @@ use walkdir::WalkDir;
 
 #[derive(Clone)]
 struct AppState {
+    base_dir: PathBuf,
     default_notes_dir: PathBuf,
     courses_root: PathBuf,
     html_path: PathBuf,
@@ -42,6 +43,7 @@ struct AppState {
     highlights_dir: PathBuf,
     locks: Arc<Mutex<HashMap<String, Arc<Mutex<()>>>>>,
     pdf_pages_cache: Arc<Mutex<HashMap<String, usize>>>,
+    pdfs_cache: Arc<Mutex<Option<(Instant, Vec<PdfEntry>)>>>,
     foreground_active: Arc<AtomicUsize>,
     prefetch_paused: Arc<AtomicBool>,
     prefetch_sem: Arc<Semaphore>,
@@ -322,7 +324,7 @@ fn emit_event(tx: &broadcast::Sender<String>, payload: serde_json::Value) {
 
 async fn index_handler(State(state): State<AppState>) -> impl IntoResponse {
     match tokio::fs::read_to_string(&state.html_path).await {
-        Ok(html) => Html(html).into_response(),
+        Ok(html) => ([(header::CACHE_CONTROL, "no-store")], Html(html)).into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, format!("UI missing: {e}")).into_response(),
     }
 }
@@ -343,17 +345,36 @@ struct FileEntry {
     size: u64,
 }
 
+fn should_descend(entry: &walkdir::DirEntry, skip_dir: Option<&Path>) -> bool {
+    if entry.depth() == 0 {
+        return true;
+    }
+    if let Some(skip) = skip_dir {
+        if entry.path() == skip {
+            return false;
+        }
+    }
+    let name = entry.file_name().to_string_lossy();
+    if name.starts_with('.') {
+        return false;
+    }
+    if entry.file_type().is_dir()
+        && matches!(name.as_ref(), "target" | "node_modules" | "__pycache__")
+    {
+        return false;
+    }
+    true
+}
+
 fn scan_md_files(base: &Path) -> Vec<FileEntry> {
     let mut files: Vec<FileEntry> = Vec::new();
-    for entry in WalkDir::new(base).into_iter().filter_map(Result::ok) {
+    for entry in WalkDir::new(base)
+        .into_iter()
+        .filter_entry(|e| should_descend(e, None))
+        .filter_map(Result::ok)
+    {
         let path = entry.path();
         if !path.is_file() {
-            continue;
-        }
-        let is_hidden = path
-            .components()
-            .any(|c| c.as_os_str().to_string_lossy().starts_with('.'));
-        if is_hidden {
             continue;
         }
         if path
@@ -841,25 +862,33 @@ async fn resolve_pdf_path(state: &AppState, raw_path: &str) -> Result<PathBuf, (
     Ok(canon)
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 struct PdfEntry {
     name: String,
     path: String,
     folder: String,
 }
 
-async fn pdfs_handler(State(state): State<AppState>) -> Json<serde_json::Value> {
+const PDFS_CACHE_TTL: Duration = Duration::from_secs(60);
+
+async fn get_pdfs_cached(state: &AppState) -> Vec<PdfEntry> {
+    let mut guard = state.pdfs_cache.lock().await;
+    if let Some((at, ref list)) = *guard {
+        if at.elapsed() < PDFS_CACHE_TTL {
+            return list.clone();
+        }
+    }
     let root = state.courses_root.clone();
+    let skip_dir = (state.base_dir != state.courses_root).then(|| state.base_dir.clone());
     let pdfs = tokio::task::spawn_blocking(move || {
         let mut list: Vec<PdfEntry> = Vec::new();
-        for entry in WalkDir::new(&root).into_iter().filter_map(Result::ok) {
+        for entry in WalkDir::new(&root)
+            .into_iter()
+            .filter_entry(|e| should_descend(e, skip_dir.as_deref()))
+            .filter_map(Result::ok)
+        {
             let p = entry.path();
             if !p.is_file() {
-                continue;
-            }
-            if p.components()
-                .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
-            {
                 continue;
             }
             if p.extension()
@@ -892,6 +921,12 @@ async fn pdfs_handler(State(state): State<AppState>) -> Json<serde_json::Value> 
     .await
     .unwrap_or_default();
 
+    *guard = Some((Instant::now(), pdfs.clone()));
+    pdfs
+}
+
+async fn pdfs_handler(State(state): State<AppState>) -> Json<serde_json::Value> {
+    let pdfs = get_pdfs_cached(&state).await;
     Json(serde_json::json!({ "pdfs": pdfs }))
 }
 
@@ -1173,6 +1208,7 @@ async fn main() {
     spawn_file_watcher(default_notes_dir.clone(), events_tx.clone());
 
     let state = AppState {
+        base_dir: base_dir.clone(),
         default_notes_dir,
         courses_root,
         html_path: base_dir.join("index.html"),
@@ -1182,6 +1218,7 @@ async fn main() {
         highlights_dir,
         locks: Arc::new(Mutex::new(HashMap::new())),
         pdf_pages_cache: Arc::new(Mutex::new(HashMap::new())),
+        pdfs_cache: Arc::new(Mutex::new(None)),
         foreground_active: Arc::new(AtomicUsize::new(0)),
         prefetch_paused: Arc::new(AtomicBool::new(false)),
         prefetch_sem: Arc::new(Semaphore::new(1)),
@@ -1190,6 +1227,12 @@ async fn main() {
         degraded_voices: Arc::new(Mutex::new(HashMap::new())),
         events_tx,
     };
+
+    // Warm the PDF index in the background so the first /api/pdfs request never stalls startup
+    let warm_state = state.clone();
+    tokio::spawn(async move {
+        let _ = get_pdfs_cached(&warm_state).await;
+    });
 
     let app = Router::new()
         .route("/", get(index_handler))
