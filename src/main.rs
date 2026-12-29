@@ -1080,64 +1080,311 @@ async fn slide_handler(
     }
 }
 
-fn snapshot_md_folder(base: &Path) -> HashMap<String, (u64, u64)> {
-    let mut map = HashMap::new();
-    if !base.is_dir() {
-        return map;
+// --- Mind Maps API ---
+
+#[derive(Clone, Serialize)]
+struct MindMapEntry {
+    name: String,
+    filename: String,
+    path: String,
+    size: u64,
+}
+
+#[derive(Deserialize)]
+struct MindMapQuery {
+    path: String,
+    folder: Option<String>,
+}
+
+const STUDY_READER_THEME_STYLE: &str = r#"
+<style id="study-reader-theme">
+  :root {
+    --background: #14151a;
+    --content: #191a20;
+    --sidebar: #17181d;
+    --card: #212228;
+    --border: #303139;
+    --card-border: #2f3039;
+    --foreground: #f3f3f8;
+    --muted-foreground: #a1a2b1;
+    --placeholder: #8a8b9a;
+    --code-foreground: #9fceba;
+    --primary: #b8acff;
+    --primary-foreground: #181926;
+    --secondary: #25262e;
+    --secondary-foreground: #dddee7;
+    --accent: #302c47;
+    --link: #b8acff;
+    --success: #7ed8ad;
+    --warning: #f1a668;
+    --error: #f87171;
+    --chart-1: #b8acff;
+    --chart-2: #7ed8ad;
+    --chart-3: #83baff;
+    --chart-4: #f7db88;
+    --chart-5: #f48fb1;
+    --chart-6: #f1a668;
+  }
+</style>
+"#;
+
+fn is_mindmap_ext(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .map(|e| {
+            e.eq_ignore_ascii_case("html")
+                || e.eq_ignore_ascii_case("htm")
+                || e.eq_ignore_ascii_case("svg")
+        })
+        .unwrap_or(false)
+}
+
+fn pretty_mindmap_name(path: &Path) -> String {
+    let stem = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("Mind Map");
+    stem.replace(['_', '-'], " ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn resolve_mindmap_roots(state: &AppState, custom_folder: Option<&str>) -> Vec<PathBuf> {
+    let mut roots: Vec<PathBuf> = Vec::new();
+    let notes_dir = resolve_notes_dir(state, custom_folder);
+    if notes_dir.is_dir() {
+        roots.push(notes_dir);
     }
-    for entry in WalkDir::new(base).into_iter().filter_map(Result::ok) {
+    if let Ok(env_dir) = env::var("STUDY_MINDMAPS_DIR") {
+        let p = PathBuf::from(env_dir.trim());
+        if p.is_dir() && !roots.contains(&p) {
+            roots.push(p);
+        }
+    }
+    for name in ["MindMaps", "Mind_Maps", "mindmaps"] {
+        let sib = state.courses_root.join(name);
+        if sib.is_dir() && !roots.contains(&sib) {
+            roots.push(sib);
+        }
+    }
+    roots
+}
+
+fn inject_study_reader_theme(html: String) -> String {
+    if html.contains("id=\"study-reader-theme\"") {
+        return html;
+    }
+    let lower = html.to_ascii_lowercase();
+    if let Some(pos) = lower.find("<head") {
+        if let Some(end) = html[pos..].find('>') {
+            let idx = pos + end + 1;
+            let mut out = String::with_capacity(html.len() + STUDY_READER_THEME_STYLE.len());
+            out.push_str(&html[..idx]);
+            out.push_str(STUDY_READER_THEME_STYLE);
+            out.push_str(&html[idx..]);
+            return out;
+        }
+    }
+    format!("{STUDY_READER_THEME_STYLE}{html}")
+}
+
+async fn mindmaps_handler(
+    State(state): State<AppState>,
+    Query(q): Query<FolderQuery>,
+) -> Json<serde_json::Value> {
+    let roots = resolve_mindmap_roots(&state, q.folder.as_deref());
+    let base_dir = state.base_dir.clone();
+    let html_canon = std::fs::canonicalize(&state.html_path).ok();
+
+    let mindmaps = tokio::task::spawn_blocking(move || {
+        let mut seen: HashSet<PathBuf> = HashSet::new();
+        let mut list: Vec<MindMapEntry> = Vec::new();
+        for (root_idx, root) in roots.iter().enumerate() {
+            let skip_dir = (*root != base_dir).then(|| base_dir.as_path());
+            for entry in WalkDir::new(root)
+                .into_iter()
+                .filter_entry(|e| should_descend(e, skip_dir))
+                .filter_map(Result::ok)
+            {
+                let p = entry.path();
+                if !p.is_file() || !is_mindmap_ext(p) {
+                    continue;
+                }
+                let Ok(canon) = std::fs::canonicalize(p) else {
+                    continue;
+                };
+                if html_canon.as_ref() == Some(&canon) || !seen.insert(canon.clone()) {
+                    continue;
+                }
+                let rel = p
+                    .strip_prefix(root)
+                    .map(|r| r.to_string_lossy().to_string())
+                    .unwrap_or_else(|_| p.to_string_lossy().to_string());
+                let path_id = if root_idx == 0 {
+                    rel.clone()
+                } else {
+                    canon.to_string_lossy().to_string()
+                };
+                let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+                list.push(MindMapEntry {
+                    name: pretty_mindmap_name(p),
+                    filename: rel,
+                    path: path_id,
+                    size,
+                });
+            }
+        }
+        list.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        list
+    })
+    .await
+    .unwrap_or_default();
+
+    Json(serde_json::json!({ "mindmaps": mindmaps }))
+}
+
+async fn mindmap_handler(
+    State(state): State<AppState>,
+    Query(q): Query<MindMapQuery>,
+) -> impl IntoResponse {
+    let roots = resolve_mindmap_roots(&state, q.folder.as_deref());
+    let raw = q.path.trim();
+    if raw.is_empty() {
+        return (StatusCode::BAD_REQUEST, "Missing mind map path").into_response();
+    }
+
+    let mut resolved: Option<PathBuf> = None;
+    let html_canon = tokio::fs::canonicalize(&state.html_path).await.ok();
+
+    for root in &roots {
+        let Ok(root_canon) = tokio::fs::canonicalize(root).await else {
+            continue;
+        };
+        let candidate = if Path::new(raw).is_absolute() {
+            PathBuf::from(raw)
+        } else {
+            root.join(raw)
+        };
+        if let Ok(canon) = tokio::fs::canonicalize(&candidate).await {
+            if canon.starts_with(&root_canon)
+                && canon.is_file()
+                && is_mindmap_ext(&canon)
+                && html_canon.as_ref() != Some(&canon)
+            {
+                resolved = Some(canon);
+                break;
+            }
+        }
+    }
+
+    let Some(canon) = resolved else {
+        return (StatusCode::NOT_FOUND, "Mind map not found").into_response();
+    };
+
+    let is_svg = canon
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.eq_ignore_ascii_case("svg"))
+        .unwrap_or(false);
+
+    if is_svg {
+        match tokio::fs::read(&canon).await {
+            Ok(bytes) => (
+                [
+                    (header::CONTENT_TYPE, "image/svg+xml"),
+                    (header::CACHE_CONTROL, "no-store"),
+                ],
+                bytes,
+            )
+                .into_response(),
+            Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        }
+    } else {
+        match tokio::fs::read_to_string(&canon).await {
+            Ok(html) => (
+                [(header::CACHE_CONTROL, "no-store")],
+                Html(inject_study_reader_theme(html)),
+            )
+                .into_response(),
+            Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        }
+    }
+}
+
+fn snapshot_folder(base: &Path) -> (HashMap<String, (u64, u64)>, HashMap<String, (u64, u64)>) {
+    let mut md_map = HashMap::new();
+    let mut mm_map = HashMap::new();
+    if !base.is_dir() {
+        return (md_map, mm_map);
+    }
+    for entry in WalkDir::new(base)
+        .into_iter()
+        .filter_entry(|e| should_descend(e, None))
+        .filter_map(Result::ok)
+    {
         let p = entry.path();
         if !p.is_file() {
             continue;
         }
-        if p.components()
-            .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
-        {
-            continue;
-        }
-        if p.extension()
+        let is_md = p
+            .extension()
             .and_then(|e| e.to_str())
             .map(|e| e.eq_ignore_ascii_case("md"))
-            == Some(true)
-        {
-            if let (Ok(rel), Ok(meta)) = (p.strip_prefix(base), entry.metadata()) {
-                let mtime = meta
-                    .modified()
-                    .ok()
-                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                    .map(|d| d.as_secs())
-                    .unwrap_or(0);
-                map.insert(rel.to_string_lossy().to_string(), (meta.len(), mtime));
+            == Some(true);
+        let is_mm = is_mindmap_ext(p);
+        if !is_md && !is_mm {
+            continue;
+        }
+        if let (Ok(rel), Ok(meta)) = (p.strip_prefix(base), entry.metadata()) {
+            let mtime = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            let key = rel.to_string_lossy().to_string();
+            let sig = (meta.len(), mtime);
+            if is_md {
+                md_map.insert(key, sig);
+            } else {
+                mm_map.insert(key, sig);
             }
         }
     }
-    map
+    (md_map, mm_map)
+}
+
+fn diff_snapshot(
+    prev: &HashMap<String, (u64, u64)>,
+    curr: &HashMap<String, (u64, u64)>,
+) -> (Vec<String>, Vec<String>, Vec<String>) {
+    let mut added = Vec::new();
+    let mut changed = Vec::new();
+    let mut removed = Vec::new();
+    for (name, sig) in curr {
+        match prev.get(name) {
+            None => added.push(name.clone()),
+            Some(old) if old != sig => changed.push(name.clone()),
+            _ => {}
+        }
+    }
+    for name in prev.keys() {
+        if !curr.contains_key(name) {
+            removed.push(name.clone());
+        }
+    }
+    (added, changed, removed)
 }
 
 fn spawn_file_watcher(notes_dir: PathBuf, tx: broadcast::Sender<String>) {
     tokio::spawn(async move {
-        let mut prev = snapshot_md_folder(&notes_dir);
+        let (mut prev_md, mut prev_mm) = snapshot_folder(&notes_dir);
         let mut interval = tokio::time::interval(Duration::from_secs(2));
         loop {
             interval.tick().await;
-            let curr = snapshot_md_folder(&notes_dir);
-            let mut added = Vec::new();
-            let mut changed = Vec::new();
-            let mut removed = Vec::new();
-
-            for (name, sig) in &curr {
-                match prev.get(name) {
-                    None => added.push(name.clone()),
-                    Some(old) if old != sig => changed.push(name.clone()),
-                    _ => {}
-                }
-            }
-            for name in prev.keys() {
-                if !curr.contains_key(name) {
-                    removed.push(name.clone());
-                }
-            }
-
+            let (curr_md, curr_mm) = snapshot_folder(&notes_dir);
+            let (added, changed, removed) = diff_snapshot(&prev_md, &curr_md);
             if !added.is_empty() || !changed.is_empty() || !removed.is_empty() {
                 emit_event(
                     &tx,
@@ -1149,7 +1396,20 @@ fn spawn_file_watcher(notes_dir: PathBuf, tx: broadcast::Sender<String>) {
                     }),
                 );
             }
-            prev = curr;
+            let (mm_added, mm_changed, mm_removed) = diff_snapshot(&prev_mm, &curr_mm);
+            if !mm_added.is_empty() || !mm_changed.is_empty() || !mm_removed.is_empty() {
+                emit_event(
+                    &tx,
+                    serde_json::json!({
+                        "type": "mindmaps_changed",
+                        "added": mm_added,
+                        "changed": mm_changed,
+                        "removed": mm_removed
+                    }),
+                );
+            }
+            prev_md = curr_md;
+            prev_mm = curr_mm;
         }
     });
 }
@@ -1251,6 +1511,8 @@ async fn main() {
         .route("/api/pdfs", get(pdfs_handler))
         .route("/api/pdf-info", get(pdf_info_handler))
         .route("/api/slide", get(slide_handler))
+        .route("/api/mindmaps", get(mindmaps_handler))
+        .route("/api/mindmap", get(mindmap_handler))
         .with_state(state);
 
     let port: u16 = env::var("STUDY_READER_PORT")

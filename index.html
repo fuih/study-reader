@@ -233,6 +233,117 @@
     }
     .slides-toggle-btn.active:hover { background: #393454; }
 
+    /* ==================== MIND MAP VIEWER ==================== */
+    .mindmap-view {
+      grid-column: 2;
+      grid-row: 2;
+      display: none;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      background: var(--bg-workspace);
+      overflow: hidden;
+    }
+    body.mindmap-open #workspace { display: none; }
+    body.mindmap-open #mindmapView { display: flex; }
+    body.mindmap-open .audio-dock { display: none; }
+    body.mindmap-open #hlPopover { display: none !important; }
+
+    .mindmap-bar {
+      height: 44px;
+      padding: 0 14px;
+      background: var(--bg-header);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+    .mindmap-back-btn {
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 7px;
+      border: 1px solid var(--border-btn);
+      background: var(--bg-surface-2);
+      color: var(--text-sub);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.14s, color 0.14s, border-color 0.14s;
+    }
+    .mindmap-back-btn:hover {
+      background: var(--lavender-soft-bg);
+      border-color: #5b5485;
+      color: var(--lavender);
+    }
+    .mindmap-sel-wrap {
+      flex: 1 1 0;
+      max-width: 380px;
+      min-width: 140px;
+      height: 28px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 0 10px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .mindmap-sel-wrap select {
+      flex: 1 1 0;
+      min-width: 0;
+      background: transparent;
+      border: none;
+      outline: none;
+      color: var(--text-strong);
+      font-family: var(--font-sans);
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .mindmap-sel-wrap select option {
+      background: #1e1f26;
+      color: var(--text-strong);
+    }
+    .mindmap-bar-spacer { flex: 1 1 0; }
+    .mindmap-frame {
+      flex: 1 1 0;
+      width: 100%;
+      height: 100%;
+      border: none;
+      background: var(--bg-workspace);
+      display: block;
+    }
+    .mindmap-item-meta {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: rgba(184, 172, 255, 0.12);
+      color: var(--lavender);
+      flex-shrink: 0;
+      text-transform: uppercase;
+    }
+    .mindmap-empty-hint {
+      color: var(--text-muted);
+      font-size: 12px;
+      line-height: 1.55;
+      padding: 8px 6px;
+      background: var(--bg-surface);
+      border: 1px dashed var(--border);
+      border-radius: 8px;
+    }
+    .mindmap-empty-hint code {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--lavender-text);
+    }
+
     .cache-pill {
       height: 28px;
       padding: 0 10px;
@@ -312,13 +423,15 @@
       background: transparent;
       color: var(--text-muted);
       font-family: var(--font-sans);
-      font-size: 12.5px;
+      font-size: 12px;
       font-weight: 500;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 7px;
+      gap: 5px;
       cursor: pointer;
+      white-space: nowrap;
+      padding: 0 4px;
       transition: background 0.14s, color 0.14s, border-color 0.14s;
     }
     .tab-btn:hover { color: var(--text-sub); }
@@ -1566,6 +1679,16 @@
         <span class="ico-box"><img src="/assets/2fea7873276dd8b7.svg" alt="" width="17" height="17" /></span>
       </button>
 
+      <button id="toggleMindMapBtn" class="slides-toggle-btn" title="Open Interactive Mind Maps (M)">
+        <span class="ico-box">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M12 3v6M12 15v6M3 12h6M15 12h6M5.6 5.6l4.2 4.2M14.2 14.2l4.2 4.2M18.4 5.6l-4.2 4.2M9.8 14.2l-4.2 4.2"></path>
+          </svg>
+        </span>
+        <span id="toggleMindMapLabel">Mind Maps</span>
+      </button>
+
       <div class="v-div"></div>
 
       <button id="cachePill" class="cache-pill" title="Click to pause/resume background voice caching">
@@ -1592,6 +1715,15 @@
           <span class="ico-box ico-active"><img src="/assets/7e08b37401ca3229.svg" alt="" width="15" height="15" /></span>
           <span class="ico-box ico-idle"><img src="/assets/a2ce586cb84d0020.svg" alt="" width="15" height="15" /></span>
           <span>Highlights</span>
+        </button>
+        <button class="tab-btn" data-tab="mindmaps">
+          <span class="ico-box">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M12 3v6M12 15v6M3 12h6M15 12h6"></path>
+            </svg>
+          </span>
+          <span>Maps</span>
         </button>
       </div>
 
@@ -1657,6 +1789,22 @@
         </div>
       </div>
 
+      <!-- MIND MAPS PANE -->
+      <div id="mindmapsPane" class="sidebar-scroll" style="display:none;">
+        <div>
+          <div class="section-head">
+            <span class="section-label">MIND MAPS</span>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span id="mindmapsCount" class="section-count">0</span>
+              <button id="refreshMindMapsBtn" class="icon-btn" title="Refresh mind maps list">
+                <span class="ico-box"><img src="/assets/0ea49aae0b2ad194.svg" alt="" width="14" height="14" /></span>
+              </button>
+            </div>
+          </div>
+          <div id="mindmapList" class="file-list"></div>
+        </div>
+      </div>
+
       <!-- KEYBOARD SHORTCUTS FOOTER -->
       <div class="shortcuts-footer">
         <div class="shortcut-row">
@@ -1670,6 +1818,10 @@
         <div class="shortcut-row">
           <span class="shortcut-label">Previous / Next slide</span>
           <span class="kbd">[  ]</span>
+        </div>
+        <div class="shortcut-row">
+          <span class="shortcut-label">Mind Map view</span>
+          <span class="kbd">M</span>
         </div>
       </div>
     </aside>
@@ -1747,6 +1899,30 @@
         </div>
       </section>
     </div>
+
+    <!-- ==================== INTERACTIVE MIND MAP VIEW ==================== -->
+    <section id="mindmapView" class="mindmap-view" aria-label="Interactive Mind Map Viewer">
+      <div class="mindmap-bar">
+        <button id="closeMindMapBtn" class="mindmap-back-btn" type="button" title="Return to Notes (Esc)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+          <span>Back to Notes</span>
+        </button>
+
+        <div class="mindmap-sel-wrap">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#b8acff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M12 3v6M12 15v6M3 12h6M15 12h6"></path>
+          </svg>
+          <select id="mindmapSel" title="Choose Mind Map"></select>
+        </div>
+
+        <div class="mindmap-bar-spacer"></div>
+
+        <button id="reloadMindMapBtn" class="mindmap-back-btn" type="button" title="Reload mind map">Reload</button>
+        <button id="openMindMapTabBtn" class="mindmap-back-btn" type="button" title="Open mind map in a separate browser tab">Open in Tab</button>
+      </div>
+      <iframe id="mindmapFrame" class="mindmap-frame" title="Mind Map"></iframe>
+    </section>
   </div>
 
   <!-- ==================== FLOATING BOTTOM AUDIO PLAYER DOCK ==================== -->
@@ -1901,6 +2077,10 @@
       currentSlideRange: null,
       slideReqId: 0,
       splitRatio: parseFloat(localStorage.getItem("sr_split_ratio") || "0.50"),
+      // Mind Maps state
+      mindmaps: [],
+      currentMindMap: null,
+      mindMapOpen: false,
     };
 
     const els = {
@@ -1912,6 +2092,8 @@
       toggleSlidesBtn: document.getElementById("toggleSlidesBtn"),
       toggleSlidesLabel: document.getElementById("toggleSlidesLabel"),
       headerSwapBtn: document.getElementById("headerSwapBtn"),
+      toggleMindMapBtn: document.getElementById("toggleMindMapBtn"),
+      toggleMindMapLabel: document.getElementById("toggleMindMapLabel"),
       cachePill: document.getElementById("cachePill"),
       cacheLabel: document.getElementById("cacheLabel"),
       cacheCount: document.getElementById("cacheCount"),
@@ -1920,6 +2102,16 @@
 
       filesPane: document.getElementById("filesPane"),
       highlightsPane: document.getElementById("highlightsPane"),
+      mindmapsPane: document.getElementById("mindmapsPane"),
+      mindmapsCount: document.getElementById("mindmapsCount"),
+      mindmapList: document.getElementById("mindmapList"),
+      refreshMindMapsBtn: document.getElementById("refreshMindMapsBtn"),
+      mindmapView: document.getElementById("mindmapView"),
+      mindmapSel: document.getElementById("mindmapSel"),
+      mindmapFrame: document.getElementById("mindmapFrame"),
+      closeMindMapBtn: document.getElementById("closeMindMapBtn"),
+      reloadMindMapBtn: document.getElementById("reloadMindMapBtn"),
+      openMindMapTabBtn: document.getElementById("openMindMapTabBtn"),
       folderInput: document.getElementById("folderInput"),
       loadFolderBtn: document.getElementById("loadFolderBtn"),
       downloadAllBtn: document.getElementById("downloadAllBtn"),
@@ -2064,6 +2256,7 @@
 
       // Never block loading notes on the recursive PDF directory scan
       void loadPdfList();
+      void loadMindMaps();
       await loadVoices();
 
       // Auto-retry initial notes load briefly in case the server/disk is still warming up
@@ -2398,6 +2591,12 @@
               els.cacheCount.textContent = `${msg.cached}/${msg.total}`;
               els.cachePill.className = "cache-pill paused";
             }
+          } else if (msg.type === "mindmaps_changed") {
+            const changed = msg.changed || [];
+            await loadMindMaps(state.folder);
+            if (state.mindMapOpen && state.currentMindMap && changed.includes(state.currentMindMap.filename)) {
+              openMindMap(state.currentMindMap.path);
+            }
           } else if (msg.type === "files_changed") {
             const added = msg.added || [];
             const changed = msg.changed || [];
@@ -2419,6 +2618,136 @@
           }
         } catch (_) {}
       };
+    }
+
+    // ==================== MIND MAPS ====================
+    function mindMapUrl(mapPath) {
+      return `/api/mindmap?path=${encodeURIComponent(mapPath)}&folder=${encodeURIComponent(state.folder)}`;
+    }
+
+    function updateMindMapHeaderState() {
+      document.body.classList.toggle("mindmap-open", state.mindMapOpen);
+      els.toggleMindMapBtn.classList.toggle("active", state.mindMapOpen);
+      const count = state.mindmaps.length;
+      if (state.mindMapOpen) {
+        els.toggleMindMapLabel.textContent = "Mind Map ON";
+      } else {
+        els.toggleMindMapLabel.textContent = count > 0 ? `Mind Maps (${count})` : "Mind Maps";
+      }
+      if (state.mindMapOpen && state.currentMindMap) {
+        els.breadcrumbFile.textContent = state.currentMindMap.name;
+      } else if (state.currentFile) {
+        els.breadcrumbFile.textContent = state.currentFile.name;
+      } else {
+        els.breadcrumbFile.textContent = "Select a study guide…";
+      }
+    }
+
+    function switchSidebarTab(tabName) {
+      document.querySelectorAll(".tab-btn").forEach(x => {
+        x.classList.toggle("active", x.dataset.tab === tabName);
+      });
+      els.filesPane.style.display = tabName === "files" ? "flex" : "none";
+      els.highlightsPane.style.display = tabName === "highlights" ? "flex" : "none";
+      els.mindmapsPane.style.display = tabName === "mindmaps" ? "flex" : "none";
+    }
+
+    async function loadMindMaps(customFolder = "") {
+      const folder = customFolder || state.folder || "";
+      const q = folder ? `?folder=${encodeURIComponent(folder)}` : "";
+      try {
+        const res = await fetch(`/api/mindmaps${q}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        state.mindmaps = data.mindmaps || [];
+      } catch (_) {
+        return;
+      }
+
+      els.mindmapsCount.textContent = state.mindmaps.length;
+      els.mindmapList.innerHTML = "";
+      els.mindmapSel.innerHTML = "";
+
+      if (!state.mindmaps.length) {
+        els.mindmapList.innerHTML = `<div class="mindmap-empty-hint">No mind maps found yet.<br>Drop interactive <code>.html</code> or <code>.svg</code> mind maps inside <code>Study_Notes/MindMaps/</code> and they appear here automatically.</div>`;
+        els.mindmapSel.innerHTML = `<option value="">No mind maps available</option>`;
+        if (state.mindMapOpen) closeMindMapView();
+        updateMindMapHeaderState();
+        return;
+      }
+
+      state.mindmaps.forEach(mm => {
+        const ext = (mm.filename.split(".").pop() || "html").toUpperCase();
+        const div = document.createElement("div");
+        div.className = "file-item";
+        div.dataset.path = mm.path;
+        if (state.currentMindMap && state.currentMindMap.path === mm.path && state.mindMapOpen) {
+          div.classList.add("active");
+        }
+        div.innerHTML = `
+          <span class="ico-box">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M12 3v6M12 15v6M3 12h6M15 12h6"></path>
+            </svg>
+          </span>
+          <span class="fname"></span>
+          <span class="mindmap-item-meta">${ext}</span>
+        `;
+        div.querySelector(".fname").textContent = mm.name;
+        div.title = mm.filename;
+        div.onclick = () => openMindMap(mm.path);
+        els.mindmapList.appendChild(div);
+
+        const opt = document.createElement("option");
+        opt.value = mm.path;
+        opt.textContent = mm.name;
+        els.mindmapSel.appendChild(opt);
+      });
+
+      if (state.currentMindMap) {
+        const stillExists = state.mindmaps.find(m => m.path === state.currentMindMap.path);
+        if (stillExists) {
+          state.currentMindMap = stillExists;
+          els.mindmapSel.value = stillExists.path;
+        }
+      }
+      updateMindMapHeaderState();
+    }
+
+    function openMindMap(mapPath) {
+      const mm = state.mindmaps.find(m => m.path === mapPath) || state.mindmaps[0];
+      if (!mm) {
+        switchSidebarTab("mindmaps");
+        els.app.classList.remove("sidebar-collapsed");
+        return;
+      }
+      state.currentMindMap = mm;
+      state.mindMapOpen = true;
+      els.mindmapSel.value = mm.path;
+      els.mindmapList.querySelectorAll(".file-item").forEach(el => {
+        el.classList.toggle("active", el.dataset.path === mm.path);
+      });
+      els.mindmapFrame.src = `${mindMapUrl(mm.path)}&_t=${Date.now()}`;
+      updateMindMapHeaderState();
+    }
+
+    function closeMindMapView() {
+      if (!state.mindMapOpen) return;
+      state.mindMapOpen = false;
+      els.mindmapList.querySelectorAll(".file-item").forEach(el => el.classList.remove("active"));
+      updateMindMapHeaderState();
+    }
+
+    function toggleMindMapView() {
+      if (state.mindMapOpen) {
+        closeMindMapView();
+      } else if (state.mindmaps.length > 0) {
+        openMindMap((state.currentMindMap && state.currentMindMap.path) || state.mindmaps[0].path);
+      } else {
+        switchSidebarTab("mindmaps");
+        els.app.classList.remove("sidebar-collapsed");
+      }
     }
 
     // ==================== FILES & MARKDOWN RENDERING ====================
@@ -2462,7 +2791,10 @@
           <span class="fname">${f.name}</span>
           <span class="ico-box"><img src="/assets/4f687caaf331670b.svg" alt="" width="5" height="5" /></span>
         `;
-        div.onclick = () => openFile(f.name);
+        div.onclick = () => {
+          closeMindMapView();
+          openFile(f.name);
+        };
         els.fileList.appendChild(div);
       });
 
@@ -3207,6 +3539,7 @@
         `;
         card.querySelector(".hl-card-text").textContent = g.words.join(" ");
         card.onclick = () => {
+          closeMindMapView();
           if (block && block.spans[g.firstW]) {
             block.spans[g.firstW].scrollIntoView({ behavior: "smooth", block: "center" });
             syncSlideToBlock(block.el);
@@ -3270,19 +3603,36 @@
         els.reader.style.fontSize = state.fontSize + "px";
       };
 
-      els.loadFolderBtn.onclick = () => loadFiles(els.folderInput.value.trim());
+      els.loadFolderBtn.onclick = () => {
+        const folder = els.folderInput.value.trim();
+        loadFiles(folder);
+        loadMindMaps(folder);
+      };
       els.folderInput.addEventListener("keydown", e => {
-        if (e.key === "Enter") loadFiles(els.folderInput.value.trim());
+        if (e.key === "Enter") {
+          const folder = els.folderInput.value.trim();
+          loadFiles(folder);
+          loadMindMaps(folder);
+        }
       });
+
+      // Mind Map controls
+      els.toggleMindMapBtn.onclick = toggleMindMapView;
+      els.closeMindMapBtn.onclick = closeMindMapView;
+      els.refreshMindMapsBtn.onclick = () => loadMindMaps(state.folder);
+      els.mindmapSel.onchange = () => {
+        if (els.mindmapSel.value) openMindMap(els.mindmapSel.value);
+      };
+      els.reloadMindMapBtn.onclick = () => {
+        if (state.currentMindMap) openMindMap(state.currentMindMap.path);
+      };
+      els.openMindMapTabBtn.onclick = () => {
+        if (state.currentMindMap) window.open(mindMapUrl(state.currentMindMap.path), "_blank");
+      };
 
       // Sidebar segmented tabs
       document.querySelectorAll(".tab-btn").forEach(btn => {
-        btn.onclick = () => {
-          document.querySelectorAll(".tab-btn").forEach(x => x.classList.remove("active"));
-          btn.classList.add("active");
-          els.filesPane.style.display = btn.dataset.tab === "files" ? "flex" : "none";
-          els.highlightsPane.style.display = btn.dataset.tab === "highlights" ? "flex" : "none";
-        };
+        btn.onclick = () => switchSidebarTab(btn.dataset.tab);
       });
 
       // Highlight color filters
@@ -3354,6 +3704,11 @@
           showSlide(state.currentPdf, state.currentSlidePage - 1, state.currentSlideRange);
         } else if (e.key === "]" && state.slidesOpen && state.currentPdf) {
           showSlide(state.currentPdf, state.currentSlidePage + 1, state.currentSlideRange);
+        } else if (e.key === "m" || e.key === "M") {
+          e.preventDefault();
+          toggleMindMapView();
+        } else if (e.key === "Escape" && state.mindMapOpen) {
+          closeMindMapView();
         } else if (["1", "2", "3", "4", "5"].includes(e.key)) {
           const colors = ["yellow", "green", "pink", "blue", "orange"];
           if (getSelectedWordSpans().length > 0) {
