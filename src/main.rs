@@ -377,12 +377,12 @@ fn scan_md_files(base: &Path) -> Vec<FileEntry> {
         if !path.is_file() {
             continue;
         }
-        if path
-            .extension()
-            .and_then(|e| e.to_str())
-            .map(|e| e.eq_ignore_ascii_case("md"))
-            == Some(true)
-        {
+        let lower_name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(|n| n.to_ascii_lowercase())
+            .unwrap_or_default();
+        if lower_name.ends_with(".md") && !lower_name.ends_with(".mm.md") {
             if let Ok(rel) = path.strip_prefix(base) {
                 let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
                 files.push(FileEntry {
@@ -1080,13 +1080,14 @@ async fn slide_handler(
     }
 }
 
-// --- Mind Maps API ---
+// --- Mind Maps API (Data-only JSON & Markdown Outline formats) ---
 
 #[derive(Clone, Serialize)]
 struct MindMapEntry {
     name: String,
     filename: String,
     path: String,
+    format: String,
     size: u64,
 }
 
@@ -1096,97 +1097,81 @@ struct MindMapQuery {
     folder: Option<String>,
 }
 
-const STUDY_READER_THEME_STYLE: &str = r#"
-<style id="study-reader-theme">
-  :root {
-    --background: #14151a;
-    --content: #191a20;
-    --sidebar: #17181d;
-    --card: #212228;
-    --border: #303139;
-    --card-border: #2f3039;
-    --foreground: #f3f3f8;
-    --muted-foreground: #a1a2b1;
-    --placeholder: #8a8b9a;
-    --code-foreground: #9fceba;
-    --primary: #b8acff;
-    --primary-foreground: #181926;
-    --secondary: #25262e;
-    --secondary-foreground: #dddee7;
-    --accent: #302c47;
-    --link: #b8acff;
-    --success: #7ed8ad;
-    --warning: #f1a668;
-    --error: #f87171;
-    --chart-1: #b8acff;
-    --chart-2: #7ed8ad;
-    --chart-3: #83baff;
-    --chart-4: #f7db88;
-    --chart-5: #f48fb1;
-    --chart-6: #f1a668;
-  }
-</style>
-"#;
-
-fn is_mindmap_ext(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .map(|e| {
-            e.eq_ignore_ascii_case("html")
-                || e.eq_ignore_ascii_case("htm")
-                || e.eq_ignore_ascii_case("svg")
-        })
-        .unwrap_or(false)
+fn is_in_mindmaps_subdir(path: &Path) -> bool {
+    path.components().any(|c| {
+        let s = c.as_os_str().to_string_lossy().to_ascii_lowercase();
+        matches!(s.as_str(), "mindmaps" | "mind_maps" | "mind-maps")
+    })
 }
 
-fn pretty_mindmap_name(path: &Path) -> String {
-    let stem = path
-        .file_stem()
+fn mindmap_format(path: &Path, dedicated_root: bool) -> Option<&'static str> {
+    let fname = path.file_name()?.to_str()?.to_ascii_lowercase();
+    if fname.ends_with(".mindmap.json") || fname.ends_with(".mm.json") {
+        return Some("json");
+    }
+    if fname.ends_with(".mm.md") {
+        return Some("markdown");
+    }
+    if (dedicated_root || is_in_mindmaps_subdir(path)) && fname.ends_with(".json") {
+        return Some("json");
+    }
+    None
+}
+
+fn pretty_mindmap_name(path: &Path, format: &str) -> String {
+    if format == "json" {
+        if let Ok(raw) = std::fs::read_to_string(path) {
+            if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
+                if let Some(title) = val.get("title").and_then(|t| t.as_str()) {
+                    let trimmed = title.trim();
+                    if !trimmed.is_empty() {
+                        return trimmed.to_string();
+                    }
+                }
+            }
+        }
+    }
+    let fname = path
+        .file_name()
         .and_then(|s| s.to_str())
         .unwrap_or("Mind Map");
+    let lower = fname.to_ascii_lowercase();
+    let stem = if lower.ends_with(".mindmap.json") {
+        &fname[..fname.len() - ".mindmap.json".len()]
+    } else if lower.ends_with(".mm.json") {
+        &fname[..fname.len() - ".mm.json".len()]
+    } else if lower.ends_with(".mm.md") {
+        &fname[..fname.len() - ".mm.md".len()]
+    } else if lower.ends_with(".json") {
+        &fname[..fname.len() - ".json".len()]
+    } else {
+        fname
+    };
     stem.replace(['_', '-'], " ")
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
 }
 
-fn resolve_mindmap_roots(state: &AppState, custom_folder: Option<&str>) -> Vec<PathBuf> {
-    let mut roots: Vec<PathBuf> = Vec::new();
+fn resolve_mindmap_roots(state: &AppState, custom_folder: Option<&str>) -> Vec<(PathBuf, bool)> {
+    let mut roots: Vec<(PathBuf, bool)> = Vec::new();
     let notes_dir = resolve_notes_dir(state, custom_folder);
     if notes_dir.is_dir() {
-        roots.push(notes_dir);
+        roots.push((notes_dir, false));
     }
     if let Ok(env_dir) = env::var("STUDY_MINDMAPS_DIR") {
         let p = PathBuf::from(env_dir.trim());
-        if p.is_dir() && !roots.contains(&p) {
-            roots.push(p);
+        if p.is_dir() && !roots.iter().any(|(r, _)| r == &p) {
+            roots.push((p, true));
         }
     }
     for name in ["MindMaps", "Mind_Maps", "mindmaps"] {
         let sib = state.courses_root.join(name);
-        if sib.is_dir() && !roots.contains(&sib) {
-            roots.push(sib);
+        if sib.is_dir() && !roots.iter().any(|(r, _)| r == &sib) {
+            roots.push((sib, true));
         }
     }
     roots
-}
-
-fn inject_study_reader_theme(html: String) -> String {
-    if html.contains("id=\"study-reader-theme\"") {
-        return html;
-    }
-    let lower = html.to_ascii_lowercase();
-    if let Some(pos) = lower.find("<head") {
-        if let Some(end) = html[pos..].find('>') {
-            let idx = pos + end + 1;
-            let mut out = String::with_capacity(html.len() + STUDY_READER_THEME_STYLE.len());
-            out.push_str(&html[..idx]);
-            out.push_str(STUDY_READER_THEME_STYLE);
-            out.push_str(&html[idx..]);
-            return out;
-        }
-    }
-    format!("{STUDY_READER_THEME_STYLE}{html}")
 }
 
 async fn mindmaps_handler(
@@ -1195,12 +1180,11 @@ async fn mindmaps_handler(
 ) -> Json<serde_json::Value> {
     let roots = resolve_mindmap_roots(&state, q.folder.as_deref());
     let base_dir = state.base_dir.clone();
-    let html_canon = std::fs::canonicalize(&state.html_path).ok();
 
     let mindmaps = tokio::task::spawn_blocking(move || {
         let mut seen: HashSet<PathBuf> = HashSet::new();
         let mut list: Vec<MindMapEntry> = Vec::new();
-        for (root_idx, root) in roots.iter().enumerate() {
+        for (root_idx, (root, dedicated)) in roots.iter().enumerate() {
             let skip_dir = (*root != base_dir).then(|| base_dir.as_path());
             for entry in WalkDir::new(root)
                 .into_iter()
@@ -1208,13 +1192,16 @@ async fn mindmaps_handler(
                 .filter_map(Result::ok)
             {
                 let p = entry.path();
-                if !p.is_file() || !is_mindmap_ext(p) {
+                if !p.is_file() {
                     continue;
                 }
+                let Some(fmt) = mindmap_format(p, *dedicated) else {
+                    continue;
+                };
                 let Ok(canon) = std::fs::canonicalize(p) else {
                     continue;
                 };
-                if html_canon.as_ref() == Some(&canon) || !seen.insert(canon.clone()) {
+                if !seen.insert(canon.clone()) {
                     continue;
                 }
                 let rel = p
@@ -1228,9 +1215,10 @@ async fn mindmaps_handler(
                 };
                 let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
                 list.push(MindMapEntry {
-                    name: pretty_mindmap_name(p),
+                    name: pretty_mindmap_name(p, fmt),
                     filename: rel,
                     path: path_id,
+                    format: fmt.to_string(),
                     size,
                 });
             }
@@ -1254,10 +1242,8 @@ async fn mindmap_handler(
         return (StatusCode::BAD_REQUEST, "Missing mind map path").into_response();
     }
 
-    let mut resolved: Option<PathBuf> = None;
-    let html_canon = tokio::fs::canonicalize(&state.html_path).await.ok();
-
-    for root in &roots {
+    let mut resolved: Option<(PathBuf, &'static str)> = None;
+    for (root, dedicated) in &roots {
         let Ok(root_canon) = tokio::fs::canonicalize(root).await else {
             continue;
         };
@@ -1267,48 +1253,53 @@ async fn mindmap_handler(
             root.join(raw)
         };
         if let Ok(canon) = tokio::fs::canonicalize(&candidate).await {
-            if canon.starts_with(&root_canon)
-                && canon.is_file()
-                && is_mindmap_ext(&canon)
-                && html_canon.as_ref() != Some(&canon)
-            {
-                resolved = Some(canon);
-                break;
+            if canon.starts_with(&root_canon) && canon.is_file() {
+                if let Some(fmt) = mindmap_format(&canon, *dedicated) {
+                    resolved = Some((canon, fmt));
+                    break;
+                }
             }
         }
     }
 
-    let Some(canon) = resolved else {
+    let Some((canon, fmt)) = resolved else {
         return (StatusCode::NOT_FOUND, "Mind map not found").into_response();
     };
 
-    let is_svg = canon
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|e| e.eq_ignore_ascii_case("svg"))
-        .unwrap_or(false);
-
-    if is_svg {
-        match tokio::fs::read(&canon).await {
-            Ok(bytes) => (
-                [
-                    (header::CONTENT_TYPE, "image/svg+xml"),
-                    (header::CACHE_CONTROL, "no-store"),
-                ],
-                bytes,
-            )
-                .into_response(),
-            Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    match tokio::fs::read_to_string(&canon).await {
+        Ok(content) => {
+            if fmt == "json" {
+                match serde_json::from_str::<serde_json::Value>(&content) {
+                    Ok(data) => (
+                        [(header::CACHE_CONTROL, "no-store")],
+                        Json(serde_json::json!({
+                            "format": "json",
+                            "name": pretty_mindmap_name(&canon, fmt),
+                            "path": raw,
+                            "data": data
+                        })),
+                    )
+                        .into_response(),
+                    Err(e) => (
+                        StatusCode::BAD_REQUEST,
+                        format!("Invalid mind map JSON: {e}"),
+                    )
+                        .into_response(),
+                }
+            } else {
+                (
+                    [(header::CACHE_CONTROL, "no-store")],
+                    Json(serde_json::json!({
+                        "format": "markdown",
+                        "name": pretty_mindmap_name(&canon, fmt),
+                        "path": raw,
+                        "content": content
+                    })),
+                )
+                    .into_response()
+            }
         }
-    } else {
-        match tokio::fs::read_to_string(&canon).await {
-            Ok(html) => (
-                [(header::CACHE_CONTROL, "no-store")],
-                Html(inject_study_reader_theme(html)),
-            )
-                .into_response(),
-            Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
-        }
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     }
 }
 
@@ -1327,12 +1318,13 @@ fn snapshot_folder(base: &Path) -> (HashMap<String, (u64, u64)>, HashMap<String,
         if !p.is_file() {
             continue;
         }
-        let is_md = p
-            .extension()
-            .and_then(|e| e.to_str())
-            .map(|e| e.eq_ignore_ascii_case("md"))
-            == Some(true);
-        let is_mm = is_mindmap_ext(p);
+        let lower_name = p
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(|n| n.to_ascii_lowercase())
+            .unwrap_or_default();
+        let is_mm = mindmap_format(p, false).is_some();
+        let is_md = lower_name.ends_with(".md") && !lower_name.ends_with(".mm.md");
         if !is_md && !is_mm {
             continue;
         }
