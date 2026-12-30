@@ -248,18 +248,15 @@
     body.mindmap-open #mindmapView { display: flex; }
     body.mindmap-open .audio-dock { display: none; }
     body.mindmap-open #hlPopover { display: none !important; }
+    body.mindmap-open .notes-only-ctrl,
+    body.mindmap-open #cachePill,
+    body.mindmap-open #statusPill { display: none !important; }
+    .mm-only-ctrl { display: none !important; }
+    body.mindmap-open .mm-only-ctrl { display: inline-flex !important; }
+    .shortcuts-footer.mm-shortcuts { display: none; }
+    body.mindmap-open .shortcuts-footer.notes-shortcuts { display: none; }
+    body.mindmap-open .shortcuts-footer.mm-shortcuts { display: flex; }
 
-    .mindmap-bar {
-      min-height: 44px;
-      padding: 6px 14px;
-      background: var(--bg-header);
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 8px;
-      flex-shrink: 0;
-    }
     .mm-btn {
       height: 28px;
       padding: 0 10px;
@@ -289,41 +286,11 @@
     }
     .mm-btn.icon-only { padding: 0 8px; }
 
-    .mindmap-sel-wrap {
-      flex: 0 1 250px;
-      min-width: 150px;
-      height: 28px;
-      background: var(--bg-surface);
-      border: 1px solid var(--border);
-      border-radius: 7px;
-      padding: 0 9px;
-      display: flex;
-      align-items: center;
-      gap: 7px;
-    }
-    .mindmap-sel-wrap select {
-      flex: 1 1 0;
-      min-width: 0;
-      background: transparent;
-      border: none;
-      outline: none;
-      color: var(--text-strong);
-      font-family: var(--font-sans);
-      font-size: 12px;
-      font-weight: 500;
-      cursor: pointer;
-    }
-    .mindmap-sel-wrap select option {
-      background: #1e1f26;
-      color: var(--text-strong);
-    }
-
     .mm-search-wrap {
       position: relative;
-      display: flex;
       align-items: center;
-      flex: 0 1 215px;
-      min-width: 140px;
+      width: 210px;
+      flex-shrink: 0;
     }
     .mm-search-wrap input {
       width: 100%;
@@ -361,12 +328,51 @@
     .mm-search-clear.show { display: inline-flex; }
     .mm-search-clear:hover { color: var(--text-strong); }
 
-    .mm-zoom-group {
+    .mm-quiz-pill {
+      display: none;
+      align-items: center;
+      height: 26px;
+      padding: 0 9px;
+      border-radius: 999px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      background: var(--mint-bg);
+      color: var(--mint-text);
+      flex-shrink: 0;
+    }
+    .mm-quiz-pill.show { display: inline-flex !important; }
+
+    .mm-floating-dock {
+      position: absolute;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      height: 40px;
+      padding: 0 10px;
+      border-radius: 12px;
+      background: var(--bg-dock);
+      border: 1px solid var(--border-dock);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+      backdrop-filter: blur(12px);
       display: inline-flex;
       align-items: center;
-      gap: 4px;
-      padding-left: 6px;
-      border-left: 1px solid var(--border);
+      gap: 6px;
+      z-index: 8;
+    }
+    .mm-floating-dock .mm-btn {
+      height: 26px;
+      border-color: transparent;
+      background: transparent;
+    }
+    .mm-floating-dock .mm-btn:hover {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: transparent;
+    }
+    .mm-dock-div {
+      width: 1px;
+      height: 18px;
+      background: var(--border);
+      margin: 0 2px;
     }
     .mm-zoom-label {
       font-family: var(--font-mono);
@@ -376,68 +382,6 @@
       text-align: center;
       font-variant-numeric: tabular-nums;
     }
-    .mm-bar-spacer { flex: 1 1 0; }
-
-    .mm-branch-strip {
-      min-height: 36px;
-      padding: 5px 14px;
-      background: #16171d;
-      border-bottom: 1px solid var(--border-soft);
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      overflow-x: auto;
-      white-space: nowrap;
-      flex-shrink: 0;
-    }
-    .mm-strip-label {
-      font-size: 11px;
-      font-weight: 600;
-      color: var(--text-dim);
-      text-transform: uppercase;
-      letter-spacing: 0.6px;
-      margin-right: 2px;
-    }
-    .mm-chip {
-      height: 24px;
-      padding: 0 10px;
-      border-radius: 999px;
-      border: 1px solid var(--border);
-      background: var(--bg-card);
-      color: var(--text-sub);
-      font-family: var(--font-sans);
-      font-size: 11.5px;
-      font-weight: 500;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      cursor: pointer;
-      transition: background 0.14s, border-color 0.14s, color 0.14s;
-    }
-    .mm-chip:hover { border-color: #4f5062; color: var(--text-strong); }
-    .mm-chip.active {
-      color: #16171f;
-      font-weight: 600;
-    }
-    .mm-chip-dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      flex-shrink: 0;
-    }
-    .mm-quiz-pill {
-      margin-left: auto;
-      display: none;
-      align-items: center;
-      padding: 2px 9px;
-      border-radius: 999px;
-      font-family: var(--font-mono);
-      font-size: 11px;
-      background: var(--mint-bg);
-      color: var(--mint-text);
-      flex-shrink: 0;
-    }
-    .mm-quiz-pill.show { display: inline-flex; }
 
     .mm-body {
       flex: 1 1 0;
@@ -509,7 +453,7 @@
     .mm-search-next:hover { text-decoration: underline; }
 
     .mm-inspector {
-      width: 348px;
+      width: 340px;
       flex-shrink: 0;
       background: var(--bg-sidebar);
       border-left: 1px solid var(--border);
@@ -678,39 +622,6 @@
       overflow-x: auto;
       margin: 0;
       white-space: pre;
-    }
-    .mm-sub-list {
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-    }
-    .mm-sub-btn {
-      width: 100%;
-      text-align: left;
-      padding: 8px 10px;
-      border-radius: 8px;
-      border: 1px solid var(--border-soft);
-      background: var(--bg-card);
-      color: var(--text-body);
-      font-family: var(--font-sans);
-      font-size: 12px;
-      font-weight: 500;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      cursor: pointer;
-      transition: border-color 0.14s, background 0.14s;
-    }
-    .mm-sub-btn:hover {
-      border-color: var(--lavender);
-      background: var(--bg-surface-2);
-    }
-    .mm-sub-meta {
-      font-family: var(--font-mono);
-      font-size: 11px;
-      color: var(--text-dim);
-      flex-shrink: 0;
     }
     .mm-insp-foot {
       padding: 9px 14px;
@@ -2068,23 +1979,36 @@
 
       <div id="breadcrumbFile" class="breadcrumb-file">Select a study guide…</div>
 
-      <div class="font-size-group">
+      <div class="font-size-group notes-only-ctrl">
         <button id="fontMinus" class="font-btn sm" title="Decrease reading font size">A−</button>
         <button id="fontPlus" class="font-btn lg" title="Increase reading font size">A+</button>
       </div>
 
-      <div class="v-div"></div>
+      <div class="v-div notes-only-ctrl"></div>
 
-      <button id="toggleSlidesBtn" class="slides-toggle-btn" title="Toggle Split-Screen Course Slides">
+      <button id="toggleSlidesBtn" class="slides-toggle-btn notes-only-ctrl" title="Toggle Split-Screen Course Slides">
         <span class="ico-box"><img src="/assets/bef664a2d5831427.svg" alt="" width="15" height="15" /></span>
         <span id="toggleSlidesLabel">Slides OFF</span>
       </button>
 
-      <button id="headerSwapBtn" class="icon-btn" title="Swap Summary and Slides panes">
+      <button id="headerSwapBtn" class="icon-btn notes-only-ctrl" title="Swap Summary and Slides panes">
         <span class="ico-box"><img src="/assets/2fea7873276dd8b7.svg" alt="" width="17" height="17" /></span>
       </button>
 
-      <button id="toggleMindMapBtn" class="slides-toggle-btn" title="Open Interactive Mind Maps (M)">
+      <!-- MIND MAP HEADER CONTROLS (visible only in Mind Map mode) -->
+      <div class="mm-search-wrap mm-only-ctrl">
+        <span class="mm-search-ico">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        </span>
+        <input id="mmSearchInput" type="text" placeholder="Search map…" />
+        <button id="mmSearchClearBtn" class="mm-search-clear" type="button" title="Clear search">✕</button>
+      </div>
+
+      <button id="mmQuizBtn" class="mm-btn mm-only-ctrl" type="button" title="Hide leaf facts to test active recall">Quiz Mode</button>
+      <span id="mmQuizStats" class="mm-quiz-pill"></span>
+      <button id="mmExportBtn" class="mm-btn mm-only-ctrl" type="button" title="Export mind map as SVG">Export SVG</button>
+
+      <button id="toggleMindMapBtn" class="slides-toggle-btn" title="Toggle Mind Map / Notes (M)">
         <span class="ico-box">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="3"></circle>
@@ -2094,15 +2018,15 @@
         <span id="toggleMindMapLabel">Mind Maps</span>
       </button>
 
-      <div class="v-div"></div>
+      <div class="v-div notes-only-ctrl"></div>
 
-      <button id="cachePill" class="cache-pill" title="Click to pause/resume background voice caching">
+      <button id="cachePill" class="cache-pill notes-only-ctrl" title="Click to pause/resume background voice caching">
         <span class="ico-box"><img src="/assets/7115a8c7248cb468.svg" alt="" width="16" height="16" /></span>
         <span id="cacheLabel">Cache</span>
         <span id="cacheCount" class="cache-count">--</span>
       </button>
 
-      <div id="statusPill" class="playback-status">
+      <div id="statusPill" class="playback-status notes-only-ctrl">
         <span class="ico-box"><img src="/assets/3d244e2be4ba7d67.svg" alt="" width="16" height="16" /></span>
         <span id="statusText">Ready</span>
       </div>
@@ -2211,7 +2135,7 @@
       </div>
 
       <!-- KEYBOARD SHORTCUTS FOOTER -->
-      <div class="shortcuts-footer">
+      <div class="shortcuts-footer notes-shortcuts">
         <div class="shortcut-row">
           <span class="shortcut-label">Play / Pause</span>
           <span class="kbd">Space</span>
@@ -2227,6 +2151,21 @@
         <div class="shortcut-row">
           <span class="shortcut-label">Mind Map view</span>
           <span class="kbd">M</span>
+        </div>
+      </div>
+
+      <div class="shortcuts-footer mm-shortcuts">
+        <div class="shortcut-row">
+          <span class="shortcut-label">Fit to screen</span>
+          <span class="kbd">F</span>
+        </div>
+        <div class="shortcut-row">
+          <span class="shortcut-label">Zoom in / out</span>
+          <span class="kbd">+  −</span>
+        </div>
+        <div class="shortcut-row">
+          <span class="shortcut-label">Back to Notes</span>
+          <span class="kbd">Esc</span>
         </div>
       </div>
     </aside>
@@ -2307,51 +2246,6 @@
 
     <!-- ==================== NATIVE INTERACTIVE MIND MAP VIEW ==================== -->
     <section id="mindmapView" class="mindmap-view" aria-label="Interactive Mind Map Viewer">
-      <div class="mindmap-bar">
-        <button id="closeMindMapBtn" class="mm-btn" type="button" title="Return to Notes (Esc)">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
-          <span>Notes</span>
-        </button>
-
-        <div class="mindmap-sel-wrap">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#b8acff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="3"></circle>
-            <path d="M12 3v6M12 15v6M3 12h6M15 12h6"></path>
-          </svg>
-          <select id="mindmapSel" title="Choose Mind Map"></select>
-        </div>
-
-        <div class="mm-search-wrap">
-          <span class="mm-search-ico">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-          </span>
-          <input id="mmSearchInput" type="text" placeholder="Search nodes, CLI, traps…" />
-          <button id="mmSearchClearBtn" class="mm-search-clear" type="button" title="Clear search">✕</button>
-        </div>
-
-        <button id="mmOverviewBtn" class="mm-btn" type="button" title="Reset to Level 1–2 overview">Overview</button>
-        <button id="mmExpandAllBtn" class="mm-btn" type="button" title="Expand all branches and leaf facts">Expand All</button>
-        <button id="mmQuizBtn" class="mm-btn" type="button" title="Hide leaf facts to test active recall">Quiz Mode</button>
-
-        <div class="mm-bar-spacer"></div>
-
-        <div class="mm-zoom-group">
-          <button id="mmZoomOutBtn" class="mm-btn icon-only" type="button" title="Zoom out (−)">−</button>
-          <span id="mmZoomLabel" class="mm-zoom-label">100%</span>
-          <button id="mmZoomInBtn" class="mm-btn icon-only" type="button" title="Zoom in (+)">+</button>
-          <button id="mmFitBtn" class="mm-btn" type="button" title="Fit mind map to viewport (F)">Fit</button>
-        </div>
-
-        <button id="mmExportBtn" class="mm-btn" type="button" title="Export current mind map as SVG">Export SVG</button>
-        <button id="mmToggleInspectorBtn" class="mm-btn active" type="button" title="Show / hide study details panel">Details</button>
-      </div>
-
-      <div class="mm-branch-strip">
-        <span class="mm-strip-label">Focus</span>
-        <div id="mmBranchChips" style="display:inline-flex;align-items:center;gap:6px;"></div>
-        <span id="mmQuizStats" class="mm-quiz-pill"></span>
-      </div>
-
       <div class="mm-body">
         <div id="mmCanvasWrap" class="mm-canvas-wrap">
           <div id="mmSearchBanner" class="mm-search-banner">
@@ -2364,17 +2258,30 @@
               <g id="mmNodesLayer"></g>
             </g>
           </svg>
+
+          <div class="mm-floating-dock">
+            <button id="mmOverviewBtn" class="mm-btn" type="button" title="Collapse to overview">Overview</button>
+            <button id="mmExpandAllBtn" class="mm-btn" type="button" title="Expand all topics">Expand All</button>
+            <div class="mm-dock-div"></div>
+            <button id="mmZoomOutBtn" class="mm-btn icon-only" type="button" title="Zoom out (−)">−</button>
+            <span id="mmZoomLabel" class="mm-zoom-label">100%</span>
+            <button id="mmZoomInBtn" class="mm-btn icon-only" type="button" title="Zoom in (+)">+</button>
+            <button id="mmFitBtn" class="mm-btn" type="button" title="Fit to screen (F)">Fit</button>
+          </div>
         </div>
 
-        <aside id="mmInspector" class="mm-inspector">
+        <aside id="mmInspector" class="mm-inspector collapsed">
           <div class="mm-insp-head">
             <div class="mm-insp-meta">
               <span id="mmInspDot" class="mm-insp-dot" style="background:var(--lavender);"></span>
-              <span id="mmInspSlides" class="mm-insp-slides">Overview</span>
+              <span id="mmInspSlides" class="mm-insp-slides">Details</span>
             </div>
             <div class="mm-insp-actions">
               <button id="mmOpenSlideBtn" class="mm-btn" type="button" style="display:none;height:25px;padding:0 8px;font-size:11px;" title="Jump directly to this slide in Slide Viewer"></button>
               <button id="mmInspExpandBtn" class="mm-btn" type="button" style="display:none;height:25px;padding:0 8px;font-size:11px;"></button>
+              <button id="mmCloseInspectorBtn" class="icon-btn" type="button" title="Close details" style="padding:3px;">
+                <span class="ico-box"><img src="/assets/7e0917ca2c83d5d2.svg" alt="" width="15" height="15" /></span>
+              </button>
             </div>
           </div>
           <div id="mmInspBody" class="mm-insp-body"></div>
@@ -2560,7 +2467,7 @@
       mmTx: 0,
       mmTy: 0,
       mmBounds: { minX: -500, maxX: 500, minY: -350, maxY: 350 },
-      mmInspectorOpen: true,
+      mmInspectorOpen: false,
     };
 
     const els = {
@@ -2587,8 +2494,6 @@
       mindmapList: document.getElementById("mindmapList"),
       refreshMindMapsBtn: document.getElementById("refreshMindMapsBtn"),
       mindmapView: document.getElementById("mindmapView"),
-      mindmapSel: document.getElementById("mindmapSel"),
-      closeMindMapBtn: document.getElementById("closeMindMapBtn"),
       mmSearchInput: document.getElementById("mmSearchInput"),
       mmSearchClearBtn: document.getElementById("mmSearchClearBtn"),
       mmSearchBanner: document.getElementById("mmSearchBanner"),
@@ -2602,8 +2507,6 @@
       mmZoomInBtn: document.getElementById("mmZoomInBtn"),
       mmFitBtn: document.getElementById("mmFitBtn"),
       mmExportBtn: document.getElementById("mmExportBtn"),
-      mmToggleInspectorBtn: document.getElementById("mmToggleInspectorBtn"),
-      mmBranchChips: document.getElementById("mmBranchChips"),
       mmQuizStats: document.getElementById("mmQuizStats"),
       mmCanvasWrap: document.getElementById("mmCanvasWrap"),
       mmSvg: document.getElementById("mmSvg"),
@@ -2615,6 +2518,7 @@
       mmInspSlides: document.getElementById("mmInspSlides"),
       mmOpenSlideBtn: document.getElementById("mmOpenSlideBtn"),
       mmInspExpandBtn: document.getElementById("mmInspExpandBtn"),
+      mmCloseInspectorBtn: document.getElementById("mmCloseInspectorBtn"),
       mmInspBody: document.getElementById("mmInspBody"),
       mmNodeStats: document.getElementById("mmNodeStats"),
       folderInput: document.getElementById("folderInput"),
@@ -3448,47 +3352,11 @@
       els.mmQuizStats.textContent = `Recalled ${state.mmRevealedIds.size} / ${mmTotalLeaves()}`;
     }
 
-    function mmRenderBranchChips() {
-      if (!state.mmData) return;
-      const items = [
-        { id: "all", label: `All (${state.mmData.children.length})`, hex: MM_PALETTE.lavender },
-        ...state.mmData.children.map(b => ({
-          id: b.id,
-          label: b.title.replace(/\s*\([^)]*\)/, ""),
-          hex: mmColorHex(b.color),
-        })),
-      ];
-      els.mmBranchChips.innerHTML = items.map(it => {
-        const active = state.mmFocusBranch === it.id;
-        const style = active ? `background:${it.hex};border-color:${it.hex};color:#16171f;` : "";
-        return `
-          <button type="button" class="mm-chip${active ? " active" : ""}" data-mm-branch="${it.id}" style="${style}">
-            ${active ? "" : `<span class="mm-chip-dot" style="background:${it.hex};"></span>`}
-            <span>${mmEscapeHtml(it.label)}</span>
-          </button>
-        `;
-      }).join("");
-
-      els.mmBranchChips.querySelectorAll("[data-mm-branch]").forEach(btn => {
-        btn.onclick = () => {
-          const id = btn.dataset.mmBranch;
-          state.mmFocusBranch = id;
-          if (id !== "all") {
-            const b = state.mmNodeById.get(id);
-            if (b) {
-              mmSetCollapsedRecursive(b, false);
-              state.mmSelectedId = b.id;
-              mmRenderInspector(b);
-            }
-          } else {
-            state.mmSelectedId = state.mmData.id;
-            mmRenderInspector(state.mmData);
-          }
-          mmRenderBranchChips();
-          mmRenderSvg();
-          mmFitToView();
-        };
-      });
+    function mmSetInspectorOpen(open) {
+      const changed = state.mmInspectorOpen !== !!open;
+      state.mmInspectorOpen = !!open;
+      els.mmInspector.classList.toggle("collapsed", !state.mmInspectorOpen);
+      if (changed && state.mindMapOpen) requestAnimationFrame(() => mmFitToView());
     }
 
     function mmRenderSvg() {
@@ -3672,6 +3540,7 @@
             mmUpdateQuizStats();
           }
           state.mmSelectedId = node.id;
+          mmSetInspectorOpen(true);
           mmRenderSvg();
           mmRenderInspector(node);
         });
@@ -3784,22 +3653,6 @@
         `;
       }
 
-      if (node.children && node.children.length) {
-        html += `
-          <div>
-            <div class="mm-sec-title"><span>Sub-topics (${node.children.length})</span></div>
-            <div class="mm-sub-list">
-              ${node.children.map(ch => `
-                <button type="button" class="mm-sub-btn" data-mm-jump="${ch.id}">
-                  <span>${mmEscapeHtml(ch.title)}</span>
-                  <span class="mm-sub-meta">${mmEscapeHtml(ch.slides || "→")}</span>
-                </button>
-              `).join("")}
-            </div>
-          </div>
-        `;
-      }
-
       els.mmInspBody.innerHTML = html;
       els.mmInspBody.querySelectorAll("[data-mm-jump]").forEach(btn => {
         btn.onclick = () => mmFocusNode(btn.dataset.mmJump);
@@ -3823,13 +3676,10 @@
     function mmFocusNode(nodeId) {
       const node = state.mmNodeById.get(nodeId);
       if (!node) return;
-      const br = state.mmBranchOfId.get(nodeId);
-      if (state.mmFocusBranch !== "all" && br && br !== state.mmFocusBranch) {
-        state.mmFocusBranch = "all";
-        mmRenderBranchChips();
-      }
+      state.mmFocusBranch = "all";
       mmExpandAncestors(nodeId);
       state.mmSelectedId = nodeId;
+      mmSetInspectorOpen(true);
       mmRenderSvg();
       mmRenderInspector(node);
       mmCenterOnNode(node);
@@ -3857,11 +3707,11 @@
       els.mmSearchBanner.classList.add("show");
       if (hits.length) {
         state.mmFocusBranch = "all";
-        mmRenderBranchChips();
         hits.forEach(id => mmExpandAncestors(id));
         els.mmSearchBannerText.textContent = `${hits.length} match${hits.length === 1 ? "" : "es"}`;
         els.mmNextMatchBtn.style.display = hits.length > 1 ? "inline" : "none";
         state.mmSelectedId = hits[0];
+        mmSetInspectorOpen(true);
         mmRenderSvg();
         const first = state.mmNodeById.get(hits[0]);
         mmRenderInspector(first);
@@ -3897,23 +3747,32 @@
     }
 
     function bindMindMapCanvasEvents() {
-      let panning = false, sx = 0, sy = 0, ox = 0, oy = 0;
+      let panning = false, moved = false, sx = 0, sy = 0, ox = 0, oy = 0;
       els.mmCanvasWrap.addEventListener("pointerdown", e => {
-        if (e.target.closest(".mm-node") || e.target.closest("button")) return;
-        panning = true;
+        if (e.target.closest(".mm-node") || e.target.closest("button") || e.target.closest(".mm-floating-dock")) return;
+        panning = true; moved = false;
         els.mmCanvasWrap.classList.add("dragging");
         sx = e.clientX; sy = e.clientY; ox = state.mmTx; oy = state.mmTy;
         els.mmCanvasWrap.setPointerCapture(e.pointerId);
       });
       els.mmCanvasWrap.addEventListener("pointermove", e => {
         if (!panning) return;
+        if (Math.hypot(e.clientX - sx, e.clientY - sy) > 4) moved = true;
         state.mmTx = ox + (e.clientX - sx);
         state.mmTy = oy + (e.clientY - sy);
         mmApplyTransform();
       });
-      const stopPan = () => { panning = false; els.mmCanvasWrap.classList.remove("dragging"); };
+      const stopPan = () => {
+        if (panning && !moved && state.mmInspectorOpen) {
+          state.mmSelectedId = null;
+          mmSetInspectorOpen(false);
+          mmRenderSvg();
+        }
+        panning = false;
+        els.mmCanvasWrap.classList.remove("dragging");
+      };
       els.mmCanvasWrap.addEventListener("pointerup", stopPan);
-      els.mmCanvasWrap.addEventListener("pointercancel", stopPan);
+      els.mmCanvasWrap.addEventListener("pointercancel", () => { panning = false; els.mmCanvasWrap.classList.remove("dragging"); });
       els.mmCanvasWrap.addEventListener("wheel", e => {
         e.preventDefault();
         mmZoomAt(e.deltaY < 0 ? 1.12 : 0.89, e.clientX, e.clientY);
@@ -3926,6 +3785,7 @@
         state.mmSearchCursor = (state.mmSearchCursor + 1) % state.mmSearchHits.length;
         const id = state.mmSearchHits[state.mmSearchCursor];
         state.mmSelectedId = id;
+        mmSetInspectorOpen(true);
         mmRenderSvg();
         const node = state.mmNodeById.get(id);
         mmRenderInspector(node);
@@ -3937,7 +3797,6 @@
         state.mmFocusBranch = "all";
         mmSetCollapsedRecursive(state.mmData, false, 1);
         mmSetCollapsedRecursive(state.mmData, true, 2);
-        mmRenderBranchChips();
         mmRenderSvg();
         mmFitToView();
       };
@@ -3963,11 +3822,10 @@
       els.mmZoomOutBtn.onclick = () => mmZoomAt(0.84);
       els.mmFitBtn.onclick = () => mmFitToView();
       els.mmExportBtn.onclick = mmExportSvgFile;
-      els.mmToggleInspectorBtn.onclick = () => {
-        state.mmInspectorOpen = !state.mmInspectorOpen;
-        els.mmInspector.classList.toggle("collapsed", !state.mmInspectorOpen);
-        els.mmToggleInspectorBtn.classList.toggle("active", state.mmInspectorOpen);
-        requestAnimationFrame(() => mmFitToView());
+      els.mmCloseInspectorBtn.onclick = () => {
+        state.mmSelectedId = null;
+        mmSetInspectorOpen(false);
+        mmRenderSvg();
       };
       window.addEventListener("resize", () => {
         if (state.mindMapOpen) mmFitToView();
@@ -3983,7 +3841,7 @@
       els.toggleMindMapBtn.classList.toggle("active", state.mindMapOpen);
       const count = state.mindmaps.length;
       if (state.mindMapOpen) {
-        els.toggleMindMapLabel.textContent = "Mind Map ON";
+        els.toggleMindMapLabel.textContent = "Back to Notes";
       } else {
         els.toggleMindMapLabel.textContent = count > 0 ? `Mind Maps (${count})` : "Mind Maps";
       }
@@ -4019,11 +3877,9 @@
 
       els.mindmapsCount.textContent = state.mindmaps.length;
       els.mindmapList.innerHTML = "";
-      els.mindmapSel.innerHTML = "";
 
       if (!state.mindmaps.length) {
         els.mindmapList.innerHTML = `<div class="mindmap-empty-hint">No mind maps found yet.<br>Drop <code>.mindmap.json</code> or <code>.mm.md</code> files inside <code>Study_Notes/MindMaps/</code> and they appear here automatically.</div>`;
-        els.mindmapSel.innerHTML = `<option value="">No mind maps available</option>`;
         if (state.mindMapOpen) closeMindMapView();
         updateMindMapHeaderState();
         return;
@@ -4051,19 +3907,11 @@
         div.title = mm.filename;
         div.onclick = () => openMindMap(mm.path);
         els.mindmapList.appendChild(div);
-
-        const opt = document.createElement("option");
-        opt.value = mm.path;
-        opt.textContent = mm.name;
-        els.mindmapSel.appendChild(opt);
       });
 
       if (state.currentMindMap) {
         const stillExists = state.mindmaps.find(m => m.path === state.currentMindMap.path);
-        if (stillExists) {
-          state.currentMindMap = stillExists;
-          els.mindmapSel.value = stillExists.path;
-        }
+        if (stillExists) state.currentMindMap = stillExists;
       }
       updateMindMapHeaderState();
     }
@@ -4085,16 +3933,16 @@
 
         state.currentMindMap = mm;
         state.mindMapOpen = true;
-        els.mindmapSel.value = mm.path;
+        switchSidebarTab("mindmaps");
         els.mindmapList.querySelectorAll(".file-item").forEach(el => {
           el.classList.toggle("active", el.dataset.path === mm.path);
         });
         updateMindMapHeaderState();
 
         mmNormalizeAndIndex(tree);
-        mmRenderBranchChips();
+        state.mmSelectedId = null;
+        mmSetInspectorOpen(false);
         mmRenderSvg();
-        mmRenderInspector(state.mmData);
         requestAnimationFrame(() => mmFitToView());
       } catch (err) {
         console.error("Failed to load mind map:", err);
@@ -4105,6 +3953,7 @@
       if (!state.mindMapOpen) return;
       state.mindMapOpen = false;
       els.mindmapList.querySelectorAll(".file-item").forEach(el => el.classList.remove("active"));
+      switchSidebarTab("files");
       updateMindMapHeaderState();
     }
 
@@ -4987,16 +4836,20 @@
 
       // Mind Map controls
       els.toggleMindMapBtn.onclick = toggleMindMapView;
-      els.closeMindMapBtn.onclick = closeMindMapView;
       els.refreshMindMapsBtn.onclick = () => loadMindMaps(state.folder);
-      els.mindmapSel.onchange = () => {
-        if (els.mindmapSel.value) openMindMap(els.mindmapSel.value);
-      };
       bindMindMapCanvasEvents();
 
-      // Sidebar segmented tabs
+      // Sidebar segmented tabs (clicking Notes or Highlights exits Mind Map view)
       document.querySelectorAll(".tab-btn").forEach(btn => {
-        btn.onclick = () => switchSidebarTab(btn.dataset.tab);
+        btn.onclick = () => {
+          const tab = btn.dataset.tab;
+          if ((tab === "files" || tab === "highlights") && state.mindMapOpen) {
+            state.mindMapOpen = false;
+            els.mindmapList.querySelectorAll(".file-item").forEach(el => el.classList.remove("active"));
+            updateMindMapHeaderState();
+          }
+          switchSidebarTab(tab);
+        };
       });
 
       // Highlight color filters
